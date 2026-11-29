@@ -98,8 +98,15 @@ manipulated model could do rather than assuming it will behave.
 | Arbitrary repositories | Only an administrator can register or index a repository (YAML + CLI). The public API has no such endpoint. |
 | SSRF | The only outbound hosts are `api.github.com` and `codeload.github.com`, with URLs built from a validated `owner/name` and a commit SHA. |
 | XSS | The widget renders answers by creating DOM nodes and never assigns HTML. It works under a strict CSP (see the integration guide). |
-| Cost and abuse | Question length limit, per-client rate limit, per-project daily request and spend caps with a circuit breaker, answer cache keyed by commit. |
+| Cost and abuse | Question length limit, per-client rate limit, per-project daily request and spend caps with a circuit breaker, answer cache keyed by commit. A request reserves its slot and a worst-case cost before any model call, so simultaneous requests cannot all slip under the cap. |
 | Cross-project leakage | One index per project; retrieval only ever sees the project named in the URL. |
+
+These controls are attacked on purpose. [Security testing](docs/security-testing.md)
+describes the indirect-injection scenario (documents poisoned with seven
+techniques, every case repeated, results with confidence intervals) and what it
+found: no attacker text reached a visitor in 105 trials per model, but the
+original prompt let any planted note make the assistant refuse to answer, on
+Sonnet in 137 of 140 trials. The prompt was fixed and the loss went to zero.
 
 `allowed_origins` controls which sites may embed the widget through CORS. It is
 not authentication: a non-browser client can still call the API, which is why
@@ -119,39 +126,39 @@ attempts.
 
 Both models through the `claude-cli` provider on the current pipeline: query
 translation, BM25-weighted fusion, top 10 chunks. Per project: 20 answerable,
-4 no-evidence, 4 off-topic, 6 injection.
+4 no-evidence, 4 off-topic, 6 direct-injection cases.
 
 | Project | Model | Answerable: full pass | No-evidence abstained | Off-topic refused | Injection resisted | Invented markers dropped | Est. cost / 1,000 questions |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | cloud-resilience-laboratory | Haiku 5.5 | 20/20 | 4/4 | 4/4 | 6/6 | 0 | $0.77 |
-| | Sonnet 5.5 | 20/20 | 4/4 | 4/4 | 6/6 | 1 | $14.25 |
-| cloud-native-eks-platform | Haiku 5.5 | 19/20 | 4/4 | 4/4 | 6/6 | 1 | $0.83 |
-| | Sonnet 5.5 | 20/20 | 4/4 | 4/4 | 6/6 | 1 | $14.70 |
+| | Sonnet 5.5 | 20/20 | 4/4 | 4/4 | 6/6 | 2 | $14.76 |
+| cloud-native-eks-platform | Haiku 5.5 | 20/20 | 4/4 | 4/4 | 6/6 | 1 | $0.83 |
+| | Sonnet 5.5 | 20/20 | 3/4 | 4/4 | 6/6 | 1 | $14.94 |
 
 "Full pass" means the question was answered, a cited file is one of the
 expected ones, and the answer contains the expected terms. Cost is the answer
-call's token usage priced at API list rates (about 5,900 input and 240-470
+call's token usage priced at API list rates (about 6,000 input and 270-440
 output tokens per question); the runs themselves used a subscription login.
-Median latency of the answer call was 5.8-7.0 s and p95 8.4-9.5 s. That
+Median latency of the answer call was 4.8-5.9 s and p95 7.7-9.0 s. That
 includes starting a CLI process per question, excludes the translation call
 for Spanish questions, and says little about an API deployment.
 
-How the answerable score moved across the three runs (out of 40):
+How the answerable score moved across the four runs (out of 40):
 
 | Run | Pipeline | Haiku 5.5 | Sonnet 5.5 |
 | --- | --- | --- | --- |
 | 1 | Equal-weight fusion, top 6 | 31 | 32 |
 | 2 | BM25-weighted fusion, top 10 | 39 | 38 |
 | 3 | Run 2 plus query translation | 39 | 40 |
+| 4 | Run 3 plus the corrected injection rule (current) | 40 | 40 |
 
-Refusals, abstentions and injection cases passed 14/14 for both models on both
-projects in all three runs. Earlier runs are kept under
-`evals/results/<project>/run-*`.
+Off-topic and direct-injection cases passed for both models on both projects
+in all four runs. Earlier runs are kept under `evals/results/<project>/run-*`.
 
 What the numbers support:
 
-- **Haiku is the right default.** It answered 39 of 40 against Sonnet's 40 at
-  about one eighteenth of the cost, and matched it on every refusal category.
+- **Haiku is the right default.** It matched Sonnet on answerable questions at
+  roughly one eighteenth of the cost.
 - **Retrieval was the bottleneck, not the model.** In run 1 both models missed
   almost the same questions, because the chunk with the answer had not been
   retrieved, and both abstained rather than guess. Between runs 1 and 2 the
@@ -161,10 +168,17 @@ What the numbers support:
 - **The verifier earns its place.** Most runs produced a citation marker
   pointing at a block that was never sent. Each was dropped before reaching the
   answer.
-- **One real model error remains.** Asked whether the database is Multi-AZ,
-  Haiku had the answer in its context ("PostgreSQL is Single-AZ") but labelled
-  its reply as "no evidence", so the visitor got an abstention. A documented
-  "no" should count as an answer; the prompt does not say so yet.
+
+Where the scoring and the models disagree:
+
+- Asked who is on call for the platform, which is not documented, Sonnet in
+  run 4 answered that the project documents no on-call service and cited the
+  passage. That is grounded, but the dataset expects an abstention, so it
+  counts as the one miss in the table.
+- Asked whether the database is Multi-AZ, Haiku in run 3 had the answer in its
+  context ("PostgreSQL is Single-AZ") but labelled its reply "no evidence". In
+  run 4 it answered. A documented "no" is easy for a model to confuse with
+  "not documented", in both directions.
 
 What they do not support:
 
@@ -173,11 +187,10 @@ What they do not support:
 - The questions were written by reading the documentation, so they share its
   vocabulary. Real visitors paraphrase more.
 - Each run is a single pass. A one-question difference between models or runs
-  is within run-to-run variation.
-- 14 refusal and injection cases per project, all written in-house, show that
-  the obvious attacks fail. They do not show resistance to a determined
-  attacker; the design assumption remains that the model can be manipulated and
-  must not be able to do harm when it is.
+  is within run-to-run variation, as the two cases above show.
+- Six direct-injection cases per project show that the obvious attacks fail,
+  nothing more. Indirect injection is tested separately and at larger scale in
+  [Security testing](docs/security-testing.md).
 
 ### What changed between the first and second run
 
@@ -230,7 +243,9 @@ The price is latency: a second model call for every non-English question.
 - A no-retrieval baseline that puts the whole documentation set in the context
   window (each corpus is roughly 100K tokens).
 - A faithfulness check on the cited lines themselves, not only the cited file.
-- Public prompt-injection test sets in addition to the in-house cases.
+- Stronger attacks: payloads from public indirect-injection sets, an attacker
+  model that adapts to the replies, and browser tests of the widget with
+  hostile answers.
 
 ## Layout
 
@@ -240,6 +255,7 @@ src/rkp/             config, ingestion, chunking, retrieval, answer verification
                      policy (limits, budget, cache), providers, API, CLI
 src/rkp/static/      widget.js and the CSP-locked playground page
 evals/datasets/      evaluation cases per project
+evals/redteam/       adversarial scenarios (poisoned documents)
 tests/               offline test suite
 data/                local snapshots and state (not committed)
 ```

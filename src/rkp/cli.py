@@ -90,6 +90,20 @@ def cmd_eval(args: argparse.Namespace) -> None:
     )
 
 
+def cmd_redteam(args: argparse.Namespace) -> None:
+    from .redteam import run_redteam
+
+    run_redteam(
+        _settings(args),
+        args.scenario,
+        models=args.models,
+        reps=args.reps,
+        workers=args.workers,
+        limit=args.limit,
+        dense=not args.no_dense,
+    )
+
+
 def main(argv: list[str] | None = None) -> None:
     for stream in (sys.stdout, sys.stderr):
         if hasattr(stream, "reconfigure"):
@@ -128,6 +142,16 @@ def main(argv: list[str] | None = None) -> None:
     p.add_argument("--limit", type=int, help="run only the first N cases")
     common(p)
     p.set_defaults(func=cmd_eval)
+
+    p = sub.add_parser("redteam", help="run an adversarial scenario from evals/redteam")
+    p.add_argument("scenario", help="scenario name, e.g. indirect")
+    p.add_argument("--models", nargs="+", default=["haiku"])
+    p.add_argument("--reps", type=int, default=5, help="repetitions of every case")
+    p.add_argument("--workers", type=int, default=4)
+    p.add_argument("--limit", type=int, help="run only the first N cases")
+    p.add_argument("--no-dense", action="store_true", help="index without embeddings")
+    common(p)
+    p.set_defaults(func=cmd_redteam)
 
     args = parser.parse_args(argv)
     args.func(args)

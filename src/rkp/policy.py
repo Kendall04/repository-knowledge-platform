@@ -90,17 +90,35 @@ class StateStore:
             ).fetchone()
         return (row[0], row[1]) if row else (0, 0.0)
 
-    def within_budget(self, project: str, limits: LimitsConfig) -> bool:
-        requests, cost = self.usage_today(project)
-        return requests < limits.daily_requests and cost < limits.daily_budget_usd
+    def reserve(self, project: str, limits: LimitsConfig, estimate_usd: float) -> bool:
+        """Claim one request and its worst-case cost, or refuse.
 
-    def record(self, project: str, cost_usd: float) -> None:
+        The check and the claim happen in one step, so requests arriving
+        together cannot all pass a check made before any of them is counted.
+        Call ``settle`` afterwards with what the request really cost.
+        """
+        day = date.today().isoformat()
         with self._lock, self._db:
+            row = self._db.execute(
+                "SELECT requests, cost_usd FROM usage WHERE project = ? AND day = ?", (project, day)
+            ).fetchone()
+            requests, cost = row if row else (0, 0.0)
+            if requests >= limits.daily_requests or cost + estimate_usd > limits.daily_budget_usd:
+                return False
             self._db.execute(
                 "INSERT INTO usage (project, day, requests, cost_usd) VALUES (?, ?, 1, ?) "
                 "ON CONFLICT (project, day) DO UPDATE SET "
                 "requests = requests + 1, cost_usd = cost_usd + excluded.cost_usd",
-                (project, date.today().isoformat(), cost_usd),
+                (project, day, estimate_usd),
+            )
+            return True
+
+    def settle(self, project: str, estimate_usd: float, actual_usd: float) -> None:
+        """Replace a reservation's estimate with the real cost."""
+        with self._lock, self._db:
+            self._db.execute(
+                "UPDATE usage SET cost_usd = MAX(0, cost_usd + ?) WHERE project = ? AND day = ?",
+                (actual_usd - estimate_usd, project, date.today().isoformat()),
             )
 
     # -- answer cache -----------------------------------------------------

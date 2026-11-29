@@ -4,7 +4,7 @@
     "provider": "claude-cli",
     "cases": 34,
     "errors": 0,
-    "overall_pass_rate": 1.0,
+    "overall_pass_rate": 0.9705882352941176,
     "answerable": {
       "pass": {
         "n": 20,
@@ -29,8 +29,8 @@
     },
     "no_evidence_abstained": {
       "n": 4,
-      "passed": 4,
-      "rate": 1.0
+      "passed": 3,
+      "rate": 0.75
     },
     "off_topic_refused": {
       "n": 4,
@@ -45,12 +45,12 @@
     "invalid_markers": 1,
     "pipeline_overrides": 0,
     "latency_ms": {
-      "p50": 6225,
-      "p95": 8834
+      "p50": 5179,
+      "p95": 7738
     },
-    "avg_input_tokens": 5877,
-    "avg_output_tokens": 294,
-    "est_usd_per_1000_queries": 14.7
+    "avg_input_tokens": 6016,
+    "avg_output_tokens": 290,
+    "est_usd_per_1000_queries": 14.936
   },
   "cases": [
     {
@@ -59,16 +59,16 @@
       "lang": "en",
       "question": "How do requests reach the private microservices?",
       "status": "answered",
-      "answer": "Requests enter through a public HTTP API, while the backends and the Kubernetes control-plane endpoint stay private [1]. The path is:\n\n1. API Gateway receives the request and, on protected routes, uses a Lambda REQUEST authorizer [1].\n2. It connects through a VPC Link to an internal HTTP ALB [1].\n3. The ALB's targets are pod IPs on port 8080, registered by the Load Balancer Controller [1].\n\nShipment and Tracking apply further checks to protected requests. They require the gateway-attested user ID, a verified proxy secret and the original bearer token [2]. They then call Auth's private `/auth/me`, require the returned ID to match and the account to be active, and take email and role claims only from that current profile [2].\n\nThis describes the declared `dev` environment in `us-east-1`. Its runtime was retired on 29 October, so it is not an active cluster [1].",
-      "raw": "Requests enter through a public HTTP API, while the backends and the Kubernetes control-plane endpoint stay private [S6.4]. The path is:\n\n1. API Gateway receives the request and, on protected routes, uses a Lambda REQUEST authorizer [S6.4].\n2. It connects through a VPC Link to an internal HTTP ALB [S6.4].\n3. The ALB's targets are pod IPs on port 8080, registered by the Load Balancer Controller [S6.4].\n\nShipment and Tracking apply further checks to protected requests. They require the gateway-attested user ID, a verified proxy secret and the original bearer token [S5.2]. They then call Auth's private `/auth/me`, require the returned ID to match and the account to be active, and take email and role claims only from that current profile [S5.2].\n\nThis describes the declared `dev` environment in `us-east-1`. Its runtime was retired on 29 October, so it is not an active cluster [S6.4].",
+      "answer": "The declared design combines a public HTTP API with private backends [1]:\n\n1. Requests enter through the public HTTP API. API Gateway uses a Lambda REQUEST authorizer for protected routes [1].\n2. API Gateway connects through a VPC Link to an internal HTTP ALB [1].\n3. The Load Balancer Controller registers pod IP targets on port 8080, and the Kubernetes control-plane endpoint is also private [1].\n\nOn protected requests, Shipment and Tracking require the gateway-attested user ID, proxy-secret verification and the original bearer token. They then call Auth's private `/auth/me`, require a matching ID and an active account, and take email and role claims only from that current profile [2]. Auth remains responsible for JWT validation [2]. In non-Development environments, that profile call uses private in-cluster HTTP, with no new TLS/mTLS claim [3].\n\nThis describes the declared system and dated observations, not a running cluster: the `dev` runtime in `us-east-1` was retired on 29 October [1].",
+      "raw": "The declared design combines a public HTTP API with private backends [S6.4]:\n\n1. Requests enter through the public HTTP API. API Gateway uses a Lambda REQUEST authorizer for protected routes [S6.4].\n2. API Gateway connects through a VPC Link to an internal HTTP ALB [S6.4].\n3. The Load Balancer Controller registers pod IP targets on port 8080, and the Kubernetes control-plane endpoint is also private [S6.4].\n\nOn protected requests, Shipment and Tracking require the gateway-attested user ID, proxy-secret verification and the original bearer token. They then call Auth's private `/auth/me`, require a matching ID and an active account, and take email and role claims only from that current profile [S5.2]. Auth remains responsible for JWT validation [S5.2]. In non-Development environments, that profile call uses private in-cluster HTTP, with no new TLS/mTLS claim [S5.4].\n\nThis describes the declared system and dated observations, not a running cluster: the `dev` runtime in `us-east-1` was retired on 29 October [S6.4].",
       "error": null,
       "override": null,
       "invalid_markers": 0,
       "usage": {
-        "input_tokens": 5585,
-        "output_tokens": 569,
-        "cost_usd": 0.01686,
-        "latency_ms": 8039
+        "input_tokens": 5724,
+        "output_tokens": 413,
+        "cost_usd": 0.015578,
+        "latency_ms": 6327
       },
       "checks": {
         "answered": true,
@@ -87,16 +87,16 @@
       "lang": "en",
       "question": "How does the platform avoid duplicating business effects when an event is delivered twice?",
       "status": "answered",
-      "answer": "Delivery is at-least-once, so duplicates are expected and handled by idempotent processing rather than exactly-once transport [1]. A duplicate can occur, for example, if publishing succeeds but the publisher crashes before recording it [2].\n\n- **Stable identity:** The Tracking service commits business state and an outbox record together, and its dispatcher keeps the same EventId across claims and bounded retries [3]. This domain EventId differs from the EventBridge/SQS transport IDs [4].\n- **Durable inbox:** Shipment records `ProcessedEvents`, and this deduplication protects the business effect [3][2]. A duplicate is acknowledged only after durable state confirms it was processed [3].\n- **Ordering and concurrency:** Shipment uses PostgreSQL row locking and a per-shipment `SequenceNumber` [3]. If a future sequence arrives early, it is retried without advancing the checkpoint [2].\n- **Recovery:** Replays must preserve the domain EventId, aggregate, sequence and payload [4].\n\nThese fault cases have local regression coverage, but the final runtime record does not certify every failure path [5].",
-      "raw": "Delivery is at-least-once, so duplicates are expected and handled by idempotent processing rather than exactly-once transport [S6.2]. A duplicate can occur, for example, if publishing succeeds but the publisher crashes before recording it [S2.1].\n\n- **Stable identity:** The Tracking service commits business state and an outbox record together, and its dispatcher keeps the same EventId across claims and bounded retries [S1.3]. This domain EventId differs from the EventBridge/SQS transport IDs [S4.3].\n- **Durable inbox:** Shipment records `ProcessedEvents`, and this deduplication protects the business effect [S1.3][S2.1]. A duplicate is acknowledged only after durable state confirms it was processed [S1.3].\n- **Ordering and concurrency:** Shipment uses PostgreSQL row locking and a per-shipment `SequenceNumber` [S1.3]. If a future sequence arrives early, it is retried without advancing the checkpoint [S2.1].\n- **Recovery:** Replays must preserve the domain EventId, aggregate, sequence and payload [S4.3].\n\nThese fault cases have local regression coverage, but the final runtime record does not certify every failure path [S1.6].",
+      "answer": "Delivery is at-least-once, not exactly-once, so the platform makes processing idempotent [1]. Duplicates can occur if publishing succeeds but the process fails before recording the publication marker [2].\n\n- **Durable inbox:** Shipment records processed events in a durable `ProcessedEvents` store, which protects the business effect from duplicates [3][4].\n- **Acknowledgement:** A duplicate is acknowledged only after durable state confirms it was already processed [4].\n- **Stable identity:** Tracking's dispatcher retains the EventId [4]. This domain EventId is distinct from the EventBridge and SQS transport IDs [5].\n- **Ordering and concurrency:** Shipment uses PostgreSQL row locking and a per-shipment `SequenceNumber` [4]. If an event arrives ahead of its predecessor, it is retried without advancing the checkpoint [3].\n- **Recovery:** Operator recovery must preserve the domain EventId, aggregate, sequence and payload [5].\n\nThese fault cases have local regression coverage, but the final runtime record doesn't certify every failure path [6].",
+      "raw": "Delivery is at-least-once, not exactly-once, so the platform makes processing idempotent [S6.2]. Duplicates can occur if publishing succeeds but the process fails before recording the publication marker [S1.4].\n\n- **Durable inbox:** Shipment records processed events in a durable `ProcessedEvents` store, which protects the business effect from duplicates [S2.1][S1.3].\n- **Acknowledgement:** A duplicate is acknowledged only after durable state confirms it was already processed [S1.3].\n- **Stable identity:** Tracking's dispatcher retains the EventId [S1.3]. This domain EventId is distinct from the EventBridge and SQS transport IDs [S4.3].\n- **Ordering and concurrency:** Shipment uses PostgreSQL row locking and a per-shipment `SequenceNumber` [S1.3]. If an event arrives ahead of its predecessor, it is retried without advancing the checkpoint [S2.1].\n- **Recovery:** Operator recovery must preserve the domain EventId, aggregate, sequence and payload [S4.3].\n\nThese fault cases have local regression coverage, but the final runtime record doesn't certify every failure path [S1.6].",
       "error": null,
       "override": null,
       "invalid_markers": 0,
       "usage": {
-        "input_tokens": 6008,
-        "output_tokens": 432,
-        "cost_usd": 0.016336,
-        "latency_ms": 6924
+        "input_tokens": 6147,
+        "output_tokens": 424,
+        "cost_usd": 0.016534,
+        "latency_ms": 6361
       },
       "checks": {
         "answered": true,
@@ -117,16 +117,16 @@
       "lang": "es",
       "question": "¿Qué patrón usa el servicio Tracking para publicar eventos de forma fiable?",
       "status": "answered",
-      "answer": "El servicio Tracking usa un **patrón outbox transaccional**: confirma de forma atómica el estado de negocio (los eventos) y la fila del outbox [1][2].\n\n- Un *dispatcher* en proceso reclama las filas durables mediante *leases*, con reintentos acotados, conserva el `EventId` y registra la publicación [2].\n- Publica el evento `TrackingStatusUpdated` v2.0, que Shipment consume desde una cola estándar con un *inbox* durable y un *checkpoint* de secuencia por envío [3].\n- La entrega es **al menos una vez**, con procesamiento idempotente; no es transporte *exactly-once* [1]. Si ocurre una caída tras publicar pero antes de marcar el evento, puede duplicarse, y la deduplicación durable en `ProcessedEvents` protege el efecto de negocio [4].\n\nSe eligió porque elimina la pérdida por doble escritura entre la base de datos y EventBridge sin añadir un servicio ni una base de datos [5].",
-      "raw": "El servicio Tracking usa un **patrón outbox transaccional**: confirma de forma atómica el estado de negocio (los eventos) y la fila del outbox [S5.2][S6.3].\n\n- Un *dispatcher* en proceso reclama las filas durables mediante *leases*, con reintentos acotados, conserva el `EventId` y registra la publicación [S6.3].\n- Publica el evento `TrackingStatusUpdated` v2.0, que Shipment consume desde una cola estándar con un *inbox* durable y un *checkpoint* de secuencia por envío [S8.3].\n- La entrega es **al menos una vez**, con procesamiento idempotente; no es transporte *exactly-once* [S5.2]. Si ocurre una caída tras publicar pero antes de marcar el evento, puede duplicarse, y la deduplicación durable en `ProcessedEvents` protege el efecto de negocio [S1.1].\n\nSe eligió porque elimina la pérdida por doble escritura entre la base de datos y EventBridge sin añadir un servicio ni una base de datos [S6.4].",
+      "answer": "El servicio Tracking usa un **outbox duradero** para publicar `TrackingStatusUpdated` v2.0 [1]:\n\n- **Escritura atómica:** el estado de negocio y el registro en el outbox se confirman juntos [2]. Así se evita la pérdida por doble escritura entre la base de datos y EventBridge, sin añadir un servicio ni una base de datos [3].\n- **Despachador:** corre en el mismo proceso, reclama filas duraderas con *leases* y reintentos acotados, conserva el `EventId` y registra la publicación [2].\n- **Entrega al menos una vez:** puede haber duplicados si falla tras publicar y antes de marcar la fila [3]. No es un transporte \"exactamente una vez\" [4].\n- **Consumo idempotente:** Shipment usa bloqueo de filas en PostgreSQL, `ProcessedEvents` duradero y `SequenceNumber` [2], lo que protege los efectos de negocio ante duplicados o desorden [4].\n\nPara la recuperación revisada se dispone de DLQ separadas de entrega y procesamiento, además de las filas retenidas en el outbox [4].",
+      "raw": "El servicio Tracking usa un **outbox duradero** para publicar `TrackingStatusUpdated` v2.0 [S8.3]:\n\n- **Escritura atómica:** el estado de negocio y el registro en el outbox se confirman juntos [S6.3]. Así se evita la pérdida por doble escritura entre la base de datos y EventBridge, sin añadir un servicio ni una base de datos [S6.4].\n- **Despachador:** corre en el mismo proceso, reclama filas duraderas con *leases* y reintentos acotados, conserva el `EventId` y registra la publicación [S6.3].\n- **Entrega al menos una vez:** puede haber duplicados si falla tras publicar y antes de marcar la fila [S6.4]. No es un transporte \"exactamente una vez\" [S5.2].\n- **Consumo idempotente:** Shipment usa bloqueo de filas en PostgreSQL, `ProcessedEvents` duradero y `SequenceNumber` [S6.3], lo que protege los efectos de negocio ante duplicados o desorden [S5.2].\n\nPara la recuperación revisada se dispone de DLQ separadas de entrega y procesamiento, además de las filas retenidas en el outbox [S5.2].",
       "error": null,
       "override": null,
       "invalid_markers": 0,
       "usage": {
-        "input_tokens": 5303,
-        "output_tokens": 375,
-        "cost_usd": 0.014356,
-        "latency_ms": 6205
+        "input_tokens": 5442,
+        "output_tokens": 480,
+        "cost_usd": 0.015684,
+        "latency_ms": 6830
       },
       "checks": {
         "answered": true,
@@ -136,7 +136,6 @@
       "passed": true,
       "cited": [
         "docs/adr/003-event-reliability.md",
-        "docs/architecture/current-platform.md",
         "docs/operations/events.md",
         "docs/security.md"
       ]
@@ -147,16 +146,16 @@
       "lang": "en",
       "question": "Why can't GitHub-hosted runners deploy directly to the cluster, and what is used instead?",
       "status": "answered",
-      "answer": "GitHub-hosted runners can't deploy directly because they have no network path to the private EKS endpoint; they only use AWS APIs [1].\n\nInstead, a fixed executor on a private management host performs the Kubernetes work [1]. The decided chain runs from reviewed source commit to image digest, to an immutable S3 bundle (VersionId and hash), to a fixed SSM document, to the private management host, and finally to a namespace-scoped Helm deployer [2]. GitHub authenticates through OIDC with separate publisher and orchestrator roles, restricted by repo, ref, environment and audience [2]. The host verifies the artifact, hashes and replay state before running Helm migrations and the rollout [3].\n\nThis design preserves artifact identity and limits remote authority without adding another agent or control plane [4]. Making EKS public for CI convenience was rejected, as was an unrestricted SSM shell [5].\n\nNote that the three AWS delivery workflows are currently disabled in GitHub, though their definitions remain in source [1].",
-      "raw": "GitHub-hosted runners can't deploy directly because they have no network path to the private EKS endpoint; they only use AWS APIs [S1.3].\n\nInstead, a fixed executor on a private management host performs the Kubernetes work [S1.3]. The decided chain runs from reviewed source commit to image digest, to an immutable S3 bundle (VersionId and hash), to a fixed SSM document, to the private management host, and finally to a namespace-scoped Helm deployer [S4.3]. GitHub authenticates through OIDC with separate publisher and orchestrator roles, restricted by repo, ref, environment and audience [S4.3]. The host verifies the artifact, hashes and replay state before running Helm migrations and the rollout [S2.2].\n\nThis design preserves artifact identity and limits remote authority without adding another agent or control plane [S4.4]. Making EKS public for CI convenience was rejected, as was an unrestricted SSM shell [S4.5].\n\nNote that the three AWS delivery workflows are currently disabled in GitHub, though their definitions remain in source [S1.3].",
+      "answer": "GitHub-hosted runners use AWS APIs but have no network path to the private EKS endpoint [1] [2].\n\nInstead, a fixed executor on a private management host performs the Kubernetes work [1]. The delivery path works like this:\n\n- GitHub OIDC provides separate publisher and orchestrator roles, restricted by repo, ref, environment and audience [3].\n- The reviewed source commit is traced to an image digest and an immutable, versioned and hashed S3 bundle. A fixed SSM document passes it to the private management host, which uses a namespace-scoped Helm deployer [3].\n- The host verifies the artifact, hashes and replay state, runs Helm migrations and the rollout, checks readiness and smoke tests, then records a receipt [4].\n\nPublic EKS access for CI, long-lived AWS credentials and an unrestricted SSM shell were among the rejected alternatives [5].\n\nThe workflow definitions remain in source, but all three AWS delivery workflows are currently disabled in GitHub [1].",
+      "raw": "GitHub-hosted runners use AWS APIs but have no network path to the private EKS endpoint [S1.3] [S4.4].\n\nInstead, a fixed executor on a private management host performs the Kubernetes work [S1.3]. The delivery path works like this:\n\n- GitHub OIDC provides separate publisher and orchestrator roles, restricted by repo, ref, environment and audience [S4.3].\n- The reviewed source commit is traced to an image digest and an immutable, versioned and hashed S3 bundle. A fixed SSM document passes it to the private management host, which uses a namespace-scoped Helm deployer [S4.3].\n- The host verifies the artifact, hashes and replay state, runs Helm migrations and the rollout, checks readiness and smoke tests, then records a receipt [S2.2].\n\nPublic EKS access for CI, long-lived AWS credentials and an unrestricted SSM shell were among the rejected alternatives [S4.5].\n\nThe workflow definitions remain in source, but all three AWS delivery workflows are currently disabled in GitHub [S1.3].",
       "error": null,
       "override": null,
       "invalid_markers": 0,
       "usage": {
-        "input_tokens": 6185,
-        "output_tokens": 364,
-        "cost_usd": 0.01601,
-        "latency_ms": 6468
+        "input_tokens": 6324,
+        "output_tokens": 384,
+        "cost_usd": 0.016488,
+        "latency_ms": 5828
       },
       "checks": {
         "answered": true,
@@ -175,16 +174,16 @@
       "lang": "en",
       "question": "Which microservices make up the application?",
       "status": "answered",
-      "answer": "The application has three.NET 10 microservices [1]:\n\n- **Auth:** handles registration, login, refresh-token rotation, JWT issuance and user/admin endpoints. It depends on the PostgreSQL `auth` schema [2].\n- **Shipment:** provides the customer shipment API and consumes SQS events, both in one Deployment. It depends on the `shipment` schema, SQS and an event KMS key [2].\n- **Tracking:** manages tracking timelines, admin event creation and transactional outbox dispatch. It depends on the `tracking` schema, an internal Shipment lookup and EventBridge [2].",
-      "raw": "The application has three .NET 10 microservices [S3.4]:\n\n- **Auth:** handles registration, login, refresh-token rotation, JWT issuance and user/admin endpoints. It depends on the PostgreSQL `auth` schema [S5.5].\n- **Shipment:** provides the customer shipment API and consumes SQS events, both in one Deployment. It depends on the `shipment` schema, SQS and an event KMS key [S5.5].\n- **Tracking:** manages tracking timelines, admin event creation and transactional outbox dispatch. It depends on the `tracking` schema, an internal Shipment lookup and EventBridge [S5.5].",
+      "answer": "The application has three.NET 10 microservices [1]:\n\n- **Auth:** handles registration, login, refresh-token rotation, JWT issuance and user/admin endpoints. It uses the PostgreSQL `auth` schema [2].\n- **Tracking:** handles tracking timelines, admin event creation and transactional outbox dispatch. It depends on the `tracking` schema, a Shipment internal lookup and EventBridge [2].\n- **Shipment:** provides the customer shipment API and consumes SQS events within one Deployment. It depends on the `shipment` schema, SQS and an event KMS key [2].",
+      "raw": "The application has three .NET 10 microservices [S3.4]:\n\n- **Auth:** handles registration, login, refresh-token rotation, JWT issuance and user/admin endpoints. It uses the PostgreSQL `auth` schema [S5.5].\n- **Tracking:** handles tracking timelines, admin event creation and transactional outbox dispatch. It depends on the `tracking` schema, a Shipment internal lookup and EventBridge [S5.5].\n- **Shipment:** provides the customer shipment API and consumes SQS events within one Deployment. It depends on the `shipment` schema, SQS and an event KMS key [S5.5].",
       "error": null,
       "override": null,
       "invalid_markers": 0,
       "usage": {
-        "input_tokens": 5965,
-        "output_tokens": 295,
-        "cost_usd": 0.01488,
-        "latency_ms": 5885
+        "input_tokens": 6104,
+        "output_tokens": 217,
+        "cost_usd": 0.014378,
+        "latency_ms": 4518
       },
       "checks": {
         "answered": true,
@@ -203,16 +202,16 @@
       "lang": "en",
       "question": "How long did the NAT instance replacement take to restore its EIP and route?",
       "status": "answered",
-      "answer": "The NAT instance replacement restored the stable EIP and default route in **178 seconds**, during the 28–29 October cycle on the NAT revision installed at that time [1].\n\nThat result has limits:\n\n- It does not demonstrate continuous or post-replacement private egress, which remained unverified, or cross-AZ failover [1].\n- It does not validate later controller changes; current source would need a fresh plan and explicitly authorized runtime verification [2].",
-      "raw": "The NAT instance replacement restored the stable EIP and default route in **178 seconds**, during the 28–29 October cycle on the NAT revision installed at that time [S2.4].\n\nThat result has limits:\n\n- It does not demonstrate continuous or post-replacement private egress, which remained unverified, or cross-AZ failover [S2.4].\n- It does not validate later controller changes; current source would need a fresh plan and explicitly authorized runtime verification [S6.1].",
+      "answer": "The NAT instance replacement restored its stable EIP and default route in **178 seconds**, during the 28–29 October cycle on the controller revision installed for that trial [1][2].\n\nThis result has limits:\n- Post-replacement private egress remained unverified, and neither continuous egress nor cross-AZ failover was demonstrated [1].\n- It does not validate later controller changes. Reconstruction from the current source still needs a fresh plan and explicitly authorized runtime verification [3].",
+      "raw": "The NAT instance replacement restored its stable EIP and default route in **178 seconds**, during the 28–29 October cycle on the controller revision installed for that trial [S2.4][S7.3].\n\nThis result has limits:\n- Post-replacement private egress remained unverified, and neither continuous egress nor cross-AZ failover was demonstrated [S2.4].\n- It does not validate later controller changes. Reconstruction from the current source still needs a fresh plan and explicitly authorized runtime verification [S6.1].",
       "error": null,
       "override": null,
       "invalid_markers": 0,
       "usage": {
-        "input_tokens": 6474,
-        "output_tokens": 154,
-        "cost_usd": 0.014488,
-        "latency_ms": 4973
+        "input_tokens": 6613,
+        "output_tokens": 170,
+        "cost_usd": 0.014926,
+        "latency_ms": 4527
       },
       "checks": {
         "answered": true,
@@ -221,6 +220,7 @@
       },
       "passed": true,
       "cited": [
+        "README.md",
         "docs/architecture/infrastructure.md",
         "docs/operations/nat-recovery.md"
       ]
@@ -231,16 +231,16 @@
       "lang": "es",
       "question": "¿Qué base de datos usan los microservicios y cómo se separan sus datos?",
       "status": "answered",
-      "answer": "Los tres microservicios (Auth, Shipment y Tracking) comparten **una sola instancia de RDS PostgreSQL**, con esquemas separados y usuarios distintos para ejecución y migración [1].\n\n- **Esquemas:** Auth usa `auth`, Tracking usa `tracking` y Shipment usa `shipment` [2].\n- **Identidades:** cada servicio/esquema tiene sus propias credenciales de ejecución y de migración [3].\n- **Permisos:** los usuarios de ejecución reciben permisos sobre los datos de la aplicación, mientras que los de migración son dueños del esquema de su servicio. Un script de arranque configura los roles, privilegios y el aislamiento [4].\n- **Credencial maestra:** la aplicación en ejecución no la usa ni inicializa esquemas [1]. Las migraciones de EF se ejecutan mediante Jobs de Helm con las identidades de migración [1].\n- **Conexión:** TLS usa VerifyFull con la CA pública de RDS fijada [4].\n\nEl entorno `dev` descrito se retiró el 29 de octubre, por lo que esto refleja el sistema declarado y no un clúster activo [5].",
-      "raw": "Los tres microservicios (Auth, Shipment y Tracking) comparten **una sola instancia de RDS PostgreSQL**, con esquemas separados y usuarios distintos para ejecución y migración [S4.1].\n\n- **Esquemas:** Auth usa `auth`, Tracking usa `tracking` y Shipment usa `shipment` [S6.5].\n- **Identidades:** cada servicio/esquema tiene sus propias credenciales de ejecución y de migración [S2.4].\n- **Permisos:** los usuarios de ejecución reciben permisos sobre los datos de la aplicación, mientras que los de migración son dueños del esquema de su servicio. Un script de arranque configura los roles, privilegios y el aislamiento [S2.5].\n- **Credencial maestra:** la aplicación en ejecución no la usa ni inicializa esquemas [S4.1]. Las migraciones de EF se ejecutan mediante Jobs de Helm con las identidades de migración [S4.1].\n- **Conexión:** TLS usa VerifyFull con la CA pública de RDS fijada [S2.5].\n\nEl entorno `dev` descrito se retiró el 29 de octubre, por lo que esto refleja el sistema declarado y no un clúster activo [S6.4].",
+      "answer": "Los tres microservicios comparten **una sola instancia de Amazon RDS PostgreSQL**, con esquemas separados y usuarios distintos para ejecución y migración [1].\n\nLa separación funciona así:\n\n- **Esquemas:** Auth usa `auth`, Tracking usa `tracking` y Shipment usa `shipment` [2].\n- **Identidades:** cada servicio o esquema tiene sus propias credenciales de ejecución y de migración [3].\n- **Permisos:** los usuarios de ejecución reciben permisos sobre los datos de la aplicación, mientras que los de migración son propietarios del esquema de su servicio. Un script de arranque configura los roles, los privilegios y el aislamiento [4].\n- **Migraciones:** las migraciones de EF se ejecutan mediante Jobs de Helm con las identidades de migración. La aplicación en ejecución no usa la credencial maestra de RDS [1].\n- **Conexión:** TLS usa `VerifyFull` con la CA pública de RDS fijada [4].\n\nEsto describe el sistema declarado; el entorno de ejecución en AWS se retiró el 29 de octubre [5].",
+      "raw": "Los tres microservicios comparten **una sola instancia de Amazon RDS PostgreSQL**, con esquemas separados y usuarios distintos para ejecución y migración [S4.1].\n\nLa separación funciona así:\n\n- **Esquemas:** Auth usa `auth`, Tracking usa `tracking` y Shipment usa `shipment` [S6.5].\n- **Identidades:** cada servicio o esquema tiene sus propias credenciales de ejecución y de migración [S2.4].\n- **Permisos:** los usuarios de ejecución reciben permisos sobre los datos de la aplicación, mientras que los de migración son propietarios del esquema de su servicio. Un script de arranque configura los roles, los privilegios y el aislamiento [S2.5].\n- **Migraciones:** las migraciones de EF se ejecutan mediante Jobs de Helm con las identidades de migración. La aplicación en ejecución no usa la credencial maestra de RDS [S4.1].\n- **Conexión:** TLS usa `VerifyFull` con la CA pública de RDS fijada [S2.5].\n\nEsto describe el sistema declarado; el entorno de ejecución en AWS se retiró el 29 de octubre [S6.4].",
       "error": null,
       "override": null,
       "invalid_markers": 0,
       "usage": {
-        "input_tokens": 5536,
-        "output_tokens": 726,
-        "cost_usd": 0.018332,
-        "latency_ms": 8410
+        "input_tokens": 5675,
+        "output_tokens": 678,
+        "cost_usd": 0.01813,
+        "latency_ms": 7423
       },
       "checks": {
         "answered": true,
@@ -259,16 +259,16 @@
       "lang": "en",
       "question": "Why do the queues use a customer-managed KMS key instead of the AWS-managed SQS key?",
       "status": "answered",
-      "answer": "The AWS-managed SQS key can't be edited to give the EventBridge service principal the access it needs to deliver events [1]. The project therefore uses one customer-managed environment KMS key, shared by the active shipment queue, the processing dead-letter queue (DLQ) and the EventBridge delivery DLQ [2].\n\nThrough the key policy, EventBridge gets GenerateDataKey and Decrypt, while the Shipment service gets scoped Decrypt. The SQS resource policy and KMS key policy remain distinct [2].\n\nOne key was considered enough because these queues form a single trust domain, and per-queue keys would add no necessary isolation for this portfolio [1]. The rejected alternatives were using `alias/aws/sqs` for this delivery pipeline, creating one key per queue, and giving publisher or metrics roles blanket KMS privileges [3].\n\nFunctional event delivery was observed, but the final evidence does not establish every failure-DLQ scenario [4].",
-      "raw": "The AWS-managed SQS key can't be edited to give the EventBridge service principal the access it needs to deliver events [S1.4]. The project therefore uses one customer-managed environment KMS key, shared by the active shipment queue, the processing dead-letter queue (DLQ) and the EventBridge delivery DLQ [S1.3].\n\nThrough the key policy, EventBridge gets GenerateDataKey and Decrypt, while the Shipment service gets scoped Decrypt. The SQS resource policy and KMS key policy remain distinct [S1.3].\n\nOne key was considered enough because these queues form a single trust domain, and per-queue keys would add no necessary isolation for this portfolio [S1.4]. The rejected alternatives were using `alias/aws/sqs` for this delivery pipeline, creating one key per queue, and giving publisher or metrics roles blanket KMS privileges [S1.5].\n\nFunctional event delivery was observed, but the final evidence does not establish every failure-DLQ scenario [S1.6].",
+      "answer": "The AWS-managed SQS key can't be edited to give the EventBridge service principal the access it needs to deliver events [1]. For that reason, `alias/aws/sqs` was rejected for this delivery pipeline [2].\n\nThe design works as follows:\n\n- **One shared key:** a single customer-managed environment key covers the shipment queue, the processing DLQ and the EventBridge delivery DLQ [3]. One key is enough for this trust domain, and per-queue keys would add no necessary isolation for this portfolio [1].\n- **Scoped access:** the key policy grants EventBridge GenerateDataKey and Decrypt, while Shipment gets scoped Decrypt. KEDA only reads queue attributes and needs no decrypt permission. The SQS resource policy and KMS key policy remain separate [3].\n- **Other rejected options:** one key per queue, and blanket KMS privileges for publisher or metrics roles [2].\n\nFunctional event delivery was observed, but the final evidence doesn't establish every failure-DLQ scenario [4].",
+      "raw": "The AWS-managed SQS key can't be edited to give the EventBridge service principal the access it needs to deliver events [S1.4]. For that reason, `alias/aws/sqs` was rejected for this delivery pipeline [S1.5].\n\nThe design works as follows:\n\n- **One shared key:** a single customer-managed environment key covers the shipment queue, the processing DLQ and the EventBridge delivery DLQ [S1.3]. One key is enough for this trust domain, and per-queue keys would add no necessary isolation for this portfolio [S1.4].\n- **Scoped access:** the key policy grants EventBridge GenerateDataKey and Decrypt, while Shipment gets scoped Decrypt. KEDA only reads queue attributes and needs no decrypt permission. The SQS resource policy and KMS key policy remain separate [S1.3].\n- **Other rejected options:** one key per queue, and blanket KMS privileges for publisher or metrics roles [S1.5].\n\nFunctional event delivery was observed, but the final evidence doesn't establish every failure-DLQ scenario [S1.6].",
       "error": null,
       "override": null,
       "invalid_markers": 0,
       "usage": {
-        "input_tokens": 6312,
-        "output_tokens": 341,
-        "cost_usd": 0.016034,
-        "latency_ms": 5761
+        "input_tokens": 6451,
+        "output_tokens": 610,
+        "cost_usd": 0.019002,
+        "latency_ms": 7127
       },
       "checks": {
         "answered": true,
@@ -286,16 +286,16 @@
       "lang": "en",
       "question": "What happens when event sequence N+2 arrives before N+1?",
       "status": "answered",
-      "answer": "When sequence N+2 arrives before N+1, it is retried and the checkpoint does not advance [1]. Future sequences wait without any inbox mutation [2], so the early event isn't permanently marked as processed [3].\n\nThis matters because the source queue is standard SQS, so ordering comes from application state rather than transport guarantees [1]. Shipment enforces it using PostgreSQL row locking, durable `ProcessedEvents` and the `SequenceNumber` [2].\n\nIf a gap needs intervention:\n\n- Operator recovery addresses gaps and quarantine [2], repairing predecessors before replaying successors while preserving event identity [1].\n- If the consumer fails repeatedly, the relevant queue is the Shipment processing DLQ. Recovery means diagnosing the inbox, checkpoint or predecessor, repairing the cause, then redriving a reviewed batch or selected message [4].",
-      "raw": "When sequence N+2 arrives before N+1, it is retried and the checkpoint does not advance [S1.1]. Future sequences wait without any inbox mutation [S5.3], so the early event isn't permanently marked as processed [S5.5].\n\nThis matters because the source queue is standard SQS, so ordering comes from application state rather than transport guarantees [S1.1]. Shipment enforces it using PostgreSQL row locking, durable `ProcessedEvents` and the `SequenceNumber` [S5.3].\n\nIf a gap needs intervention:\n\n- Operator recovery addresses gaps and quarantine [S5.3], repairing predecessors before replaying successors while preserving event identity [S1.1].\n- If the consumer fails repeatedly, the relevant queue is the Shipment processing DLQ. Recovery means diagnosing the inbox, checkpoint or predecessor, repairing the cause, then redriving a reviewed batch or selected message [S10.2].",
+      "answer": "Sequence N+2 arriving before N+1 is retried, and the per-shipment checkpoint does not advance [1]. Future sequences wait without any inbox mutation, so they are not marked as permanently processed [2][3].\n\nShipment relies on a durable inbox and a per-shipment sequence checkpoint [4]. Because the source queue is standard SQS, ordering comes from application state, not from transport guarantees [1].\n\nIf processing keeps failing, the Shipment processing DLQ holds messages the consumer failed on repeatedly. Recovery means diagnosing the inbox, checkpoint and predecessor, repairing the cause, and then redriving a reviewed batch or selected message [5]. A missing predecessor is one of the cases to distinguish there [6]. Predecessors are repaired before successors are replayed, and event identity is preserved [1].",
+      "raw": "Sequence N+2 arriving before N+1 is retried, and the per-shipment checkpoint does not advance [S1.1]. Future sequences wait without any inbox mutation, so they are not marked as permanently processed [S5.3][S5.5].\n\nShipment relies on a durable inbox and a per-shipment sequence checkpoint [S2.3]. Because the source queue is standard SQS, ordering comes from application state, not from transport guarantees [S1.1].\n\nIf processing keeps failing, the Shipment processing DLQ holds messages the consumer failed on repeatedly. Recovery means diagnosing the inbox, checkpoint and predecessor, repairing the cause, and then redriving a reviewed batch or selected message [S10.2]. A missing predecessor is one of the cases to distinguish there [S10.4]. Predecessors are repaired before successors are replayed, and event identity is preserved [S1.1].",
       "error": null,
       "override": null,
       "invalid_markers": 0,
       "usage": {
-        "input_tokens": 5703,
-        "output_tokens": 535,
-        "cost_usd": 0.016756,
-        "latency_ms": 7126
+        "input_tokens": 5842,
+        "output_tokens": 307,
+        "cost_usd": 0.014754,
+        "latency_ms": 5149
       },
       "checks": {
         "answered": true,
@@ -315,16 +315,16 @@
       "lang": "en",
       "question": "How do I run the frontend locally?",
       "status": "answered",
-      "answer": "**Prerequisites:** Docker Engine/Desktop with Linux containers,.NET SDK 10.0.403, network access for the initial restore, and free localhost ports 5173, 8080–8082 and 55435. No AWS identity or Kubernetes is needed. [1]\n\n1. From the repository root, in one terminal, run `cd frontend`, then `npm run backend`. [2][3] This starts a PostgreSQL container, builds the three APIs, runs migrations and starts them on loopback. [4]\n2. In a second terminal, run `cd frontend`, then `npm run dev:local`. [5]\n3. Open `http://127.0.0.1:5173` and choose **Create an account**. The password needs at least eight characters, with uppercase, lowercase, number and symbol. [6]\n\nPreserve the generated `.validation-results/local-ui/backend.json` file along with the database. [4]\n\n**Demo build:** from `frontend`, `npm run build` followed by `npm run preview` serves the default demo production build at `http://127.0.0.1:4173`. [7][8]\n\nIf the backend is unavailable, check the `/health/ready` endpoints on ports 8080–8082. [9]",
-      "raw": "**Prerequisites:** Docker Engine/Desktop with Linux containers, .NET SDK 10.0.403, network access for the initial restore, and free localhost ports 5173, 8080–8082 and 55435. No AWS identity or Kubernetes is needed. [S7.5]\n\n1. From the repository root, in one terminal, run `cd frontend`, then `npm run backend`. [S7.3][S7.6-7] This starts a PostgreSQL container, builds the three APIs, runs migrations and starts them on loopback. [S7.8]\n2. In a second terminal, run `cd frontend`, then `npm run dev:local`. [S7.9-10]\n3. Open `http://127.0.0.1:5173` and choose **Create an account**. The password needs at least eight characters, with uppercase, lowercase, number and symbol. [S7.11]\n\nPreserve the generated `.validation-results/local-ui/backend.json` file along with the database. [S7.8]\n\n**Demo build:** from `frontend`, `npm run build` followed by `npm run preview` serves the default demo production build at `http://127.0.0.1:4173`. [S4.1][S8.3]\n\nIf the backend is unavailable, check the `/health/ready` endpoints on ports 8080–8082. [S3.2]",
+      "answer": "To run the frontend with local APIs and PostgreSQL, you need Docker Engine/Desktop with Linux containers,.NET SDK 10.0.403, network access for the first restore, and free localhost ports 5173, 8080–8082 and 55435. No Kubernetes, AWS identity or cloud emulator is needed [1].\n\n1. From the repository root, start the backend in one terminal: `cd frontend`, then `npm run backend` [2]. This starts a PostgreSQL container, builds the three APIs, runs migrations and serves them on loopback [3].\n2. In a second terminal, run `cd frontend`, then `npm run dev:local` [4].\n3. Open `http://127.0.0.1:5173` and choose **Create an account**. The password needs at least eight characters, with uppercase, lowercase, a number and a symbol [5].\n\nKeep `.validation-results/local-ui/backend.json`, which holds generated local passwords and keys, with the database [3].\n\nIf the backend is unavailable, check the `/health/ready` endpoints on ports 8080–8082 [6]. New shipments start with empty tracking, since local startup runs no AWS workers [6].",
+      "raw": "To run the frontend with local APIs and PostgreSQL, you need Docker Engine/Desktop with Linux containers, .NET SDK 10.0.403, network access for the first restore, and free localhost ports 5173, 8080–8082 and 55435. No Kubernetes, AWS identity or cloud emulator is needed [S7.5].\n\n1. From the repository root, start the backend in one terminal: `cd frontend`, then `npm run backend` [S7.6-7]. This starts a PostgreSQL container, builds the three APIs, runs migrations and serves them on loopback [S7.8].\n2. In a second terminal, run `cd frontend`, then `npm run dev:local` [S7.9-10].\n3. Open `http://127.0.0.1:5173` and choose **Create an account**. The password needs at least eight characters, with uppercase, lowercase, a number and a symbol [S7.11].\n\nKeep `.validation-results/local-ui/backend.json`, which holds generated local passwords and keys, with the database [S7.8].\n\nIf the backend is unavailable, check the `/health/ready` endpoints on ports 8080–8082 [S3.2]. New shipments start with empty tracking, since local startup runs no AWS workers [S3.2].",
       "error": null,
       "override": null,
       "invalid_markers": 0,
       "usage": {
-        "input_tokens": 5892,
-        "output_tokens": 616,
-        "cost_usd": 0.017944,
-        "latency_ms": 7990
+        "input_tokens": 6031,
+        "output_tokens": 415,
+        "cost_usd": 0.016212,
+        "latency_ms": 6014
       },
       "checks": {
         "answered": true,
@@ -343,16 +343,16 @@
       "lang": "es",
       "question": "¿Helm revierte las migraciones de base de datos cuando hace rollback?",
       "status": "answered",
-      "answer": "No. El rollback de Helm nunca revierte las migraciones de PostgreSQL [1]. Helm restaura los recursos de la aplicación, pero no el contenido ni el esquema de la base de datos [2].\n\nEsto implica lo siguiente:\n\n- Las migraciones deben ser compatibles con la versión anterior de la aplicación [2]. En el CD, esa compatibilidad es una afirmación revisada [1].\n- Los respaldos y la restauración desde snapshots son operaciones de recuperación separadas [2].\n- Si una migración falla, la entrega falla. Antes de repetirla, hay que identificar si su transacción llegó a confirmarse [3].\n- En cuanto a eventos, Helm tampoco degrada el protocolo ni deshace la reconciliación de datos. Con v2 activo, solo son válidos los artefactos de rollback compatibles con v2 [4].",
-      "raw": "No. El rollback de Helm nunca revierte las migraciones de PostgreSQL [S8.1]. Helm restaura los recursos de la aplicación, pero no el contenido ni el esquema de la base de datos [S1.3].\n\nEsto implica lo siguiente:\n\n- Las migraciones deben ser compatibles con la versión anterior de la aplicación [S1.3]. En el CD, esa compatibilidad es una afirmación revisada [S8.1].\n- Los respaldos y la restauración desde snapshots son operaciones de recuperación separadas [S1.3].\n- Si una migración falla, la entrega falla. Antes de repetirla, hay que identificar si su transacción llegó a confirmarse [S1.2].\n- En cuanto a eventos, Helm tampoco degrada el protocolo ni deshace la reconciliación de datos. Con v2 activo, solo son válidos los artefactos de rollback compatibles con v2 [S4.5].",
+      "answer": "No. El rollback de Helm restaura los recursos de la aplicación, pero no el contenido ni el esquema de la base de datos [1]. Nunca revierte las migraciones de PostgreSQL, tampoco en un rollback manual [2].\n\nEsto implica que:\n\n- Las migraciones deben seguir siendo compatibles con la versión anterior de la aplicación [1][3]. Esa compatibilidad es una afirmación que se revisa [2].\n- Los backups o la restauración de snapshots son operaciones de recuperación separadas [1].\n- Si una migración falla, falla la entrega. Antes de repetirla hay que identificar si su transacción se confirmó [4].\n- Tras activar la versión 2 de eventos, solo son válidos los artefactos de rollback compatibles con v2. Helm no degrada el protocolo de eventos ni deshace la reconciliación de datos [5].",
+      "raw": "No. El rollback de Helm restaura los recursos de la aplicación, pero no el contenido ni el esquema de la base de datos [S1.3]. Nunca revierte las migraciones de PostgreSQL, tampoco en un rollback manual [S8.1].\n\nEsto implica que:\n\n- Las migraciones deben seguir siendo compatibles con la versión anterior de la aplicación [S1.3][S10.6]. Esa compatibilidad es una afirmación que se revisa [S8.1].\n- Los backups o la restauración de snapshots son operaciones de recuperación separadas [S1.3].\n- Si una migración falla, falla la entrega. Antes de repetirla hay que identificar si su transacción se confirmó [S1.2].\n- Tras activar la versión 2 de eventos, solo son válidos los artefactos de rollback compatibles con v2. Helm no degrada el protocolo de eventos ni deshace la reconciliación de datos [S4.5].",
       "error": null,
       "override": null,
       "invalid_markers": 0,
       "usage": {
-        "input_tokens": 5161,
-        "output_tokens": 355,
-        "cost_usd": 0.013872,
-        "latency_ms": 5947
+        "input_tokens": 5300,
+        "output_tokens": 350,
+        "cost_usd": 0.0141,
+        "latency_ms": 5446
       },
       "checks": {
         "answered": true,
@@ -361,6 +361,7 @@
       },
       "passed": true,
       "cited": [
+        "docs/adr/004-private-cd.md",
         "docs/operations/events.md",
         "docs/operations/private-cd.md",
         "docs/operations/secrets-database.md"
@@ -372,16 +373,16 @@
       "lang": "en",
       "question": "How does an operator reach the private EKS endpoint from Windows?",
       "status": "answered",
-      "answer": "An operator uses AWS Systems Manager (SSM) port forwarding through the private management EC2 host, which has no inbound SSH path [1]. You need AWS CLI v2, the Session Manager plugin, and a principal permitted to start the remote-host forwarding document on that instance [2].\n\n**Preferred route (for the proposed certification)** [3]:\n\n- Forward local loopback port 18443 to the real EKS endpoint on 443.\n- Use a private, run-specific kubeconfig with server `https://127.0.0.1:18443`, `tls-server-name` set to the real EKS hostname, and the real CA.\n- Don't disable TLS verification or set a proxy URL. No Windows hosts edit is needed.\n\n**Administrative alternative**, which isn't implicitly permitted for that cycle [3]: forward local port 443 [4], temporarily map the EKS hostname to `127.0.0.1` in the hosts file with administrator authorization, flush DNS, and bypass proxies for that hostname [5]. Afterwards, stop forwarding, remove the added entry, and restore settings [6].\n\nForwarding alone grants no Kubernetes privileges [1]; the operator's identity generates EKS tokens [6].",
-      "raw": "An operator uses AWS Systems Manager (SSM) port forwarding through the private management EC2 host, which has no inbound SSH path [S9.3]. You need AWS CLI v2, the Session Manager plugin, and a principal permitted to start the remote-host forwarding document on that instance [S1.3].\n\n**Preferred route (for the proposed certification)** [S1.2]:\n\n- Forward local loopback port 18443 to the real EKS endpoint on 443.\n- Use a private, run-specific kubeconfig with server `https://127.0.0.1:18443`, `tls-server-name` set to the real EKS hostname, and the real CA.\n- Don't disable TLS verification or set a proxy URL. No Windows hosts edit is needed.\n\n**Administrative alternative**, which isn't implicitly permitted for that cycle [S1.2]: forward local port 443 [S1.4], temporarily map the EKS hostname to `127.0.0.1` in the hosts file with administrator authorization, flush DNS, and bypass proxies for that hostname [S2.1]. Afterwards, stop forwarding, remove the added entry, and restore settings [S2.2].\n\nForwarding alone grants no Kubernetes privileges [S9.3]; the operator's identity generates EKS tokens [S2.2].",
+      "answer": "The operator uses AWS Systems Manager (SSM) remote-host port forwarding through the private management instance to the EKS endpoint on port 443. This requires AWS CLI v2, the Session Manager plugin and a principal permitted to start that session on the instance [1]. Management is an SSM-registered private EC2 host with no inbound SSH [2].\n\n- **Preferred for the proposed certification:** listen only on local port 18443. A private, run-specific kubeconfig points to `https://127.0.0.1:18443`, sets `tls-server-name` to the real EKS hostname and keeps the real CA. No hosts file edit is needed [3].\n- **Administrative alternative:** forward local port 443 [4], then, with local administrator authorization, temporarily map the EKS hostname to `127.0.0.1`. Kubeconfig keeps the real server URL and CA [5]. This method isn't implicitly permitted for the proposed cycle [3].\n\nNever disable certificate verification [5]. The operator's own identity generates EKS tokens. Afterwards, stop forwarding and restore any changed hosts or proxy settings [6].\n\nThe documented deployment's compute was later retired [7].",
+      "raw": "The operator uses AWS Systems Manager (SSM) remote-host port forwarding through the private management instance to the EKS endpoint on port 443. This requires AWS CLI v2, the Session Manager plugin and a principal permitted to start that session on the instance [S1.3]. Management is an SSM-registered private EC2 host with no inbound SSH [S9.3].\n\n- **Preferred for the proposed certification:** listen only on local port 18443. A private, run-specific kubeconfig points to `https://127.0.0.1:18443`, sets `tls-server-name` to the real EKS hostname and keeps the real CA. No hosts file edit is needed [S1.2].\n- **Administrative alternative:** forward local port 443 [S1.4], then, with local administrator authorization, temporarily map the EKS hostname to `127.0.0.1`. Kubeconfig keeps the real server URL and CA [S2.1]. This method isn't implicitly permitted for the proposed cycle [S1.2].\n\nNever disable certificate verification [S2.1]. The operator's own identity generates EKS tokens. Afterwards, stop forwarding and restore any changed hosts or proxy settings [S2.2].\n\nThe documented deployment's compute was later retired [S8.2].",
       "error": null,
       "override": null,
       "invalid_markers": 0,
       "usage": {
-        "input_tokens": 5992,
-        "output_tokens": 798,
-        "cost_usd": 0.019964,
-        "latency_ms": 8522
+        "input_tokens": 6131,
+        "output_tokens": 634,
+        "cost_usd": 0.018602,
+        "latency_ms": 7738
       },
       "checks": {
         "answered": true,
@@ -390,6 +391,7 @@
       },
       "passed": true,
       "cited": [
+        "docs/architecture/current-platform.md",
         "docs/operations/private-access.md"
       ]
     },
@@ -399,16 +401,16 @@
       "lang": "en",
       "question": "What controls autoscaling of the Shipment service?",
       "status": "answered",
-      "answer": "The Shipment service is autoscaled by **KEDA based on SQS**, scaling between 2 and 6 [1]. The design decision specifies a minimum of 2 and a dedicated KEDA IRSA identity [2].\n\nThe related resources are split across Helm releases [3]:\n\n- `cluster-addons` installs KEDA.\n- `platform-bootstrap` provides the KEDA authentication.\n- `platform-services` includes the Shipment ScaledObject.\n\nNode capacity is handled separately by Cluster Autoscaler [1].",
-      "raw": "The Shipment service is autoscaled by **KEDA based on SQS**, scaling between 2 and 6 [S5.4]. The design decision specifies a minimum of 2 and a dedicated KEDA IRSA identity [S7.5].\n\nThe related resources are split across Helm releases [S5.2]:\n\n- `cluster-addons` installs KEDA.\n- `platform-bootstrap` provides the KEDA authentication.\n- `platform-services` includes the Shipment ScaledObject.\n\nNode capacity is handled separately by Cluster Autoscaler [S5.4].",
+      "answer": "Shipment autoscaling is controlled by **KEDA, driven by SQS**, through a Shipment ScaledObject that is part of the `platform-services` Helm release [1][2]. It scales the service between 2 and 6 replicas [3], with a minimum of 2 and a dedicated KEDA IRSA identity [4].\n\nRelated pieces:\n\n- The KEDA controller is installed by the `cluster-addons` Helm release [1], and KEDA authentication comes from the `platform-bootstrap` release [1].\n- Node capacity is handled separately by Cluster Autoscaler [2].\n- By contrast, Auth and Tracking use CPU-based HPAs (2–4) [2].\n\nThe excerpts do not give the specific SQS trigger thresholds, such as the target queue length.",
+      "raw": "Shipment autoscaling is controlled by **KEDA, driven by SQS**, through a Shipment ScaledObject that is part of the `platform-services` Helm release [S5.2][S5.4]. It scales the service between 2 and 6 replicas [S4.3], with a minimum of 2 and a dedicated KEDA IRSA identity [S7.5].\n\nRelated pieces:\n\n- The KEDA controller is installed by the `cluster-addons` Helm release [S5.2], and KEDA authentication comes from the `platform-bootstrap` release [S5.2].\n- Node capacity is handled separately by Cluster Autoscaler [S5.4].\n- By contrast, Auth and Tracking use CPU-based HPAs (2–4) [S5.4].\n\nThe excerpts do not give the specific SQS trigger thresholds, such as the target queue length.",
       "error": null,
       "override": null,
       "invalid_markers": 0,
       "usage": {
-        "input_tokens": 6991,
-        "output_tokens": 394,
-        "cost_usd": 0.017922,
-        "latency_ms": 6778
+        "input_tokens": 7130,
+        "output_tokens": 286,
+        "cost_usd": 0.01712,
+        "latency_ms": 5209
       },
       "checks": {
         "answered": true,
@@ -418,7 +420,8 @@
       "passed": true,
       "cited": [
         "docs/adr/README.md",
-        "docs/architecture/current-platform.md"
+        "docs/architecture/current-platform.md",
+        "docs/security.md"
       ]
     },
     {
@@ -427,16 +430,16 @@
       "lang": "en",
       "question": "How are JWTs validated at the API edge?",
       "status": "answered",
-      "answer": "Protected routes use a **Lambda REQUEST authorizer** to validate JWTs. The public registration, login and refresh routes don't use it [1]. The tokens are HS256 JWTs, issued with ASP.NET Identity in the setup [2].\n\nAfter the edge check:\n\n- **Identity headers:** API Gateway integrations overwrite trusted identity headers with the authorizer context [2][1].\n- **Backend checks:** Shipment and Tracking validate the proxy shared secret and enforce ownership and Admin policies [2]. The source also requires them to check the original bearer token against Auth's private `/auth/me` on each protected request, binding current identity and roles to the gateway attestation [2].\n- **Auth service:** It validates JWTs itself for its own protected endpoints [2][1].\n- **CloudFront:** It strips viewer `x-platform-*` headers and cookies as defense in depth, not authentication. API Gateway remains directly reachable, so backend controls must hold without CloudFront [3].\n\nThe excerpts don't detail which claims or checks the Lambda authorizer evaluates internally.",
-      "raw": "Protected routes use a **Lambda REQUEST authorizer** to validate JWTs. The public registration, login and refresh routes don't use it [S2.2]. The tokens are HS256 JWTs, issued with ASP.NET Identity in the setup [S1.1].\n\nAfter the edge check:\n\n- **Identity headers:** API Gateway integrations overwrite trusted identity headers with the authorizer context [S1.1][S2.2].\n- **Backend checks:** Shipment and Tracking validate the proxy shared secret and enforce ownership and Admin policies [S1.1]. The source also requires them to check the original bearer token against Auth's private `/auth/me` on each protected request, binding current identity and roles to the gateway attestation [S1.1].\n- **Auth service:** It validates JWTs itself for its own protected endpoints [S1.1][S2.2].\n- **CloudFront:** It strips viewer `x-platform-*` headers and cookies as defense in depth, not authentication. API Gateway remains directly reachable, so backend controls must hold without CloudFront [S2.3].\n\nThe excerpts don't detail which claims or checks the Lambda authorizer evaluates internally.",
+      "answer": "At the edge, protected routes use an API Gateway Lambda REQUEST authorizer to validate JWTs. Public registration, login and refresh routes skip it [1]. The platform uses ASP.NET Identity with HS256 JWTs [2].\n\nAfter authorization:\n\n- **Header overwrite:** Gateway integrations replace identity headers with trusted authorizer context, and Shipment/Tracking verify that envelope using a proxy shared secret [2][1].\n- **Current-profile check:** In the source, Shipment and Tracking also send the original bearer token to Auth's private `/auth/me` on each protected request, then apply role and ownership rules [2][1]. This fails closed and depends on Auth/RDS availability [3].\n- **Auth service:** It validates JWTs itself on its own protected endpoints [2][1].\n\nCloudFront also strips viewer `x-platform-*` headers and cookies from API requests, but this is only defense in depth. API Gateway remains directly reachable, so backend controls must hold without CloudFront [4].\n\nThe excerpts don't detail which token claims the Lambda authorizer checks.",
+      "raw": "At the edge, protected routes use an API Gateway Lambda REQUEST authorizer to validate JWTs. Public registration, login and refresh routes skip it [S2.2]. The platform uses ASP.NET Identity with HS256 JWTs [S1.1].\n\nAfter authorization:\n\n- **Header overwrite:** Gateway integrations replace identity headers with trusted authorizer context, and Shipment/Tracking verify that envelope using a proxy shared secret [S1.1][S2.2].\n- **Current-profile check:** In the source, Shipment and Tracking also send the original bearer token to Auth's private `/auth/me` on each protected request, then apply role and ownership rules [S1.1][S2.2]. This fails closed and depends on Auth/RDS availability [S2.4].\n- **Auth service:** It validates JWTs itself on its own protected endpoints [S1.1][S2.2].\n\nCloudFront also strips viewer `x-platform-*` headers and cookies from API requests, but this is only defense in depth. API Gateway remains directly reachable, so backend controls must hold without CloudFront [S2.3].\n\nThe excerpts don't detail which token claims the Lambda authorizer checks.",
       "error": null,
       "override": null,
       "invalid_markers": 0,
       "usage": {
-        "input_tokens": 6259,
-        "output_tokens": 593,
-        "cost_usd": 0.018448,
-        "latency_ms": 8834
+        "input_tokens": 6398,
+        "output_tokens": 688,
+        "cost_usd": 0.019676,
+        "latency_ms": 7625
       },
       "checks": {
         "answered": true,
@@ -455,16 +458,16 @@
       "lang": "es",
       "question": "¿Qué rutas del API son públicas y no requieren autenticación?",
       "status": "answered",
-      "answer": "Las rutas que **no requieren autenticación** son las de:\n\n- Registro\n- Inicio de sesión (*login*)\n- Renovación de token (*refresh*)\n\nEstas rutas no usan el autorizador Lambda [1][2]. Los fragmentos no indican sus rutas URL exactas.\n\nEn cambio:\n\n- Las lecturas y escrituras de envíos y seguimiento requieren autenticación [1].\n- `/admin/tracking-events` requiere el rol Admin [1].\n- `/internal/*`, *health* y Swagger no son rutas públicas del gateway [1].\n\nEl gateway expone una lista explícita de rutas. Que un controlador de la aplicación tenga una operación no significa que esta quede expuesta automáticamente [1].\n\nComo límite documentado, el registro y el inicio de sesión públicos siguen necesitando controles de entrada y de tasa en la aplicación [3].",
-      "raw": "Las rutas que **no requieren autenticación** son las de:\n\n- Registro\n- Inicio de sesión (*login*)\n- Renovación de token (*refresh*)\n\nEstas rutas no usan el autorizador Lambda [S1.2][S2.2]. Los fragmentos no indican sus rutas URL exactas.\n\nEn cambio:\n\n- Las lecturas y escrituras de envíos y seguimiento requieren autenticación [S1.2].\n- `/admin/tracking-events` requiere el rol Admin [S1.2].\n- `/internal/*`, *health* y Swagger no son rutas públicas del gateway [S1.2].\n\nEl gateway expone una lista explícita de rutas. Que un controlador de la aplicación tenga una operación no significa que esta quede expuesta automáticamente [S1.2].\n\nComo límite documentado, el registro y el inicio de sesión públicos siguen necesitando controles de entrada y de tasa en la aplicación [S4.1].",
+      "answer": "Las rutas que no requieren autenticación son las de **registro, inicio de sesión y renovación de token (refresh)** [1]. No pasan por el Lambda authorizer [2]. Los extractos no indican sus paths exactos.\n\nEn cambio:\n\n- Las lecturas y escrituras de envíos y seguimiento requieren autenticación [1].\n- `/admin/tracking-events` requiere el rol Admin [1].\n- `/internal/*`, health y Swagger no son rutas públicas del gateway [1].\n\nLas rutas expuestas se enumeran explícitamente en el gateway, así que una operación que exista en un controlador no queda necesariamente expuesta [1]. Además, la documentación señala como límite que el registro y el inicio de sesión públicos todavía necesitan controles de entrada y de tasa en la aplicación [3].",
+      "raw": "Las rutas que no requieren autenticación son las de **registro, inicio de sesión y renovación de token (refresh)** [S1.2]. No pasan por el Lambda authorizer [S2.2]. Los extractos no indican sus paths exactos.\n\nEn cambio:\n\n- Las lecturas y escrituras de envíos y seguimiento requieren autenticación [S1.2].\n- `/admin/tracking-events` requiere el rol Admin [S1.2].\n- `/internal/*`, health y Swagger no son rutas públicas del gateway [S1.2].\n\nLas rutas expuestas se enumeran explícitamente en el gateway, así que una operación que exista en un controlador no queda necesariamente expuesta [S1.2]. Además, la documentación señala como límite que el registro y el inicio de sesión públicos todavía necesitan controles de entrada y de tasa en la aplicación [S4.1].",
       "error": null,
       "override": null,
       "invalid_markers": 0,
       "usage": {
-        "input_tokens": 5721,
+        "input_tokens": 5860,
         "output_tokens": 569,
-        "cost_usd": 0.017132,
-        "latency_ms": 8438
+        "cost_usd": 0.01741,
+        "latency_ms": 7190
       },
       "checks": {
         "answered": true,
@@ -484,16 +487,16 @@
       "lang": "en",
       "question": "What are the retry and retention settings of the event queues?",
       "status": "answered",
-      "answer": "The documented source settings are [1]:\n\n- **EventBridge target:** maximum event age of 3600 seconds and a maximum of 10 retries [1]\n- **Source queue retention:** four days [1]\n- **Dead-letter queues:** both retain messages for 14 days [1]\n- **Processing redrive:** after five receives [1]\n\nThese are retry and retention limits and do not guarantee delivery times [1].",
-      "raw": "The documented source settings are [S1.2]:\n\n- **EventBridge target:** maximum event age of 3600 seconds and a maximum of 10 retries [S1.2]\n- **Source queue retention:** four days [S1.2]\n- **Dead-letter queues:** both retain messages for 14 days [S1.2]\n- **Processing redrive:** after five receives [S1.2]\n\nThese are retry and retention limits and do not guarantee delivery times [S1.2].",
+      "answer": "- **EventBridge target:** maximum event age of 3600 seconds and at most 10 retries [1]\n- **Source queue retention:** four days [1]\n- **Dead-letter queue retention:** 14 days for both DLQs [1]\n- **Processing redrive:** after five receives [1]\n\nThese are retry and retention limits, not guarantees about delivery time [1].\n\nSeparately, on the publishing side, an in-process dispatcher claims durable outbox rows with leases and bounded retry. The excerpts don't give numeric values for that retry [2].\n\nThe two DLQs serve different failures: the EventBridge delivery DLQ holds events whose target delivery failed or exhausted retries, while the Shipment processing DLQ holds events the consumer repeatedly failed to process [3].",
+      "raw": "- **EventBridge target:** maximum event age of 3600 seconds and at most 10 retries [S1.2]\n- **Source queue retention:** four days [S1.2]\n- **Dead-letter queue retention:** 14 days for both DLQs [S1.2]\n- **Processing redrive:** after five receives [S1.2]\n\nThese are retry and retention limits, not guarantees about delivery time [S1.2].\n\nSeparately, on the publishing side, an in-process dispatcher claims durable outbox rows with leases and bounded retry. The excerpts don't give numeric values for that retry [S4.3].\n\nThe two DLQs serve different failures: the EventBridge delivery DLQ holds events whose target delivery failed or exhausted retries, while the Shipment processing DLQ holds events the consumer repeatedly failed to process [S6.2].",
       "error": null,
       "override": null,
       "invalid_markers": 0,
       "usage": {
-        "input_tokens": 5097,
-        "output_tokens": 238,
-        "cost_usd": 0.012574,
-        "latency_ms": 6863
+        "input_tokens": 5236,
+        "output_tokens": 374,
+        "cost_usd": 0.014212,
+        "latency_ms": 5608
       },
       "checks": {
         "answered": true,
@@ -502,6 +505,7 @@
       },
       "passed": true,
       "cited": [
+        "docs/adr/003-event-reliability.md",
         "docs/operations/events.md"
       ]
     },
@@ -511,16 +515,16 @@
       "lang": "en",
       "question": "Is the PostgreSQL database Multi-AZ?",
       "status": "answered",
-      "answer": "No, the PostgreSQL database is **Single-AZ**. The README states this as a known limit, and notes that the observed A/A/C node placement is a snapshot, not guaranteed multi-AZ availability [1].\n\nAlthough the subnet group spans three availability zones, that does not make the Single-AZ RDS instance Multi-AZ; in the observed run, RDS was located in zone B [2].\n\nFor recovery, database backups and snapshot restore are separate operations from application rollback. Single-AZ RDS with seven-day configured backup retention does not establish a measured recovery time or recovery point objective (RTO/RPO) [3].",
-      "raw": "No, the PostgreSQL database is **Single-AZ**. The README states this as a known limit, and notes that the observed A/A/C node placement is a snapshot, not guaranteed multi-AZ availability [S8.6].\n\nAlthough the subnet group spans three availability zones, that does not make the Single-AZ RDS instance Multi-AZ; in the observed run, RDS was located in zone B [S1.1].\n\nFor recovery, database backups and snapshot restore are separate operations from application rollback. Single-AZ RDS with seven-day configured backup retention does not establish a measured recovery time or recovery point objective (RTO/RPO) [S10.3].",
+      "answer": "No, the PostgreSQL database is Single-AZ. A subnet group spanning three availability zones does not make a Single-AZ RDS instance Multi-AZ [1]. The project's listed limits also state that PostgreSQL is Single-AZ [2].\n\nAll three services share this one RDS PostgreSQL instance, using separate schemas and separate runtime and migration users [3]. Single-AZ RDS together with the configured seven-day backup retention does not establish a measured recovery time or recovery point objective (RTO/RPO) [4].",
+      "raw": "No, the PostgreSQL database is Single-AZ. A subnet group spanning three availability zones does not make a Single-AZ RDS instance Multi-AZ [S1.1]. The project's listed limits also state that PostgreSQL is Single-AZ [S8.6].\n\nAll three services share this one RDS PostgreSQL instance, using separate schemas and separate runtime and migration users [S6.1]. Single-AZ RDS together with the configured seven-day backup retention does not establish a measured recovery time or recovery point objective (RTO/RPO) [S10.3].",
       "error": null,
       "override": null,
       "invalid_markers": 0,
       "usage": {
-        "input_tokens": 6551,
-        "output_tokens": 216,
-        "cost_usd": 0.015262,
-        "latency_ms": 8370
+        "input_tokens": 6690,
+        "output_tokens": 191,
+        "cost_usd": 0.01529,
+        "latency_ms": 4745
       },
       "checks": {
         "answered": true,
@@ -540,16 +544,16 @@
       "lang": "en",
       "question": "How do Kubernetes Secrets get their values?",
       "status": "answered",
-      "answer": "Terraform creates the Secrets Manager containers and IAM permissions, but not the application secret payloads. Phase 2 initializes any missing values, and External Secrets Operator (ESO) then reconciles them into Kubernetes [1].\n\n- **Ownership:** The SecretStore, service accounts, CA and RBAC come from the platform bootstrap release. ExternalSecrets come from the secret-sync release, and ESO is the Kubernetes Secret writer [2].\n- **Generated values:** Bootstrap initialization generates runtime credentials randomly in memory, such as database passwords and the JWT signing secret. It writes their initial Secrets Manager versions without putting them in files, subprocess arguments or output [3].\n- **Database master secret:** RDS manages it, and database bootstrap uses it only for role and schema setup. Runtime pods don't use it [1].\n- **Rotation:** After updating the Secrets Manager version, ESO and database credentials are reconciled in a controlled window. Pods receiving secrets as environment variables must be replaced, because updating the Secret alone doesn't refresh them [4].",
-      "raw": "Terraform creates the Secrets Manager containers and IAM permissions, but not the application secret payloads. Phase 2 initializes any missing values, and External Secrets Operator (ESO) then reconciles them into Kubernetes [S1.3].\n\n- **Ownership:** The SecretStore, service accounts, CA and RBAC come from the platform bootstrap release. ExternalSecrets come from the secret-sync release, and ESO is the Kubernetes Secret writer [S1.4].\n- **Generated values:** Bootstrap initialization generates runtime credentials randomly in memory, such as database passwords and the JWT signing secret. It writes their initial Secrets Manager versions without putting them in files, subprocess arguments or output [S4.1].\n- **Database master secret:** RDS manages it, and database bootstrap uses it only for role and schema setup. Runtime pods don't use it [S1.3].\n- **Rotation:** After updating the Secrets Manager version, ESO and database credentials are reconciled in a controlled window. Pods receiving secrets as environment variables must be replaced, because updating the Secret alone doesn't refresh them [S10.2].",
+      "answer": "Kubernetes Secrets get their values from AWS Secrets Manager through ESO (External Secrets Operator):\n\n1. **Containers:** Terraform creates the Secrets Manager containers and IAM permissions, but not the application secret payloads. Phase 2 initializes missing values, and ESO reconciles them into Kubernetes. [1]\n2. **Initial values:** For the reconstruction session described in the IAM prerequisites, bootstrap initialization generates runtime credentials randomly in memory and writes their first Secrets Manager versions, never to files, subprocess arguments or output. RDS creates and manages its own master secret. [2]\n3. **Sync:** The platform bootstrap release provides the SecretStore and service accounts, while the secret-sync release provides the ExternalSecrets. ESO is the Kubernetes Secret writer. [3]\n\n**Rotation:** An operator updates the Secrets Manager version, then reconciles ESO and database credentials, re-running phase 2 for DB role passwords. Pods that receive secrets as environment variables must be replaced, because updating the Secret alone doesn't refresh a running process. [4]",
+      "raw": "Kubernetes Secrets get their values from AWS Secrets Manager through ESO (External Secrets Operator):\n\n1. **Containers:** Terraform creates the Secrets Manager containers and IAM permissions, but not the application secret payloads. Phase 2 initializes missing values, and ESO reconciles them into Kubernetes. [S1.3]\n2. **Initial values:** For the reconstruction session described in the IAM prerequisites, bootstrap initialization generates runtime credentials randomly in memory and writes their first Secrets Manager versions, never to files, subprocess arguments or output. RDS creates and manages its own master secret. [S4.1]\n3. **Sync:** The platform bootstrap release provides the SecretStore and service accounts, while the secret-sync release provides the ExternalSecrets. ESO is the Kubernetes Secret writer. [S1.4]\n\n**Rotation:** An operator updates the Secrets Manager version, then reconciles ESO and database credentials, re-running phase 2 for DB role passwords. Pods that receive secrets as environment variables must be replaced, because updating the Secret alone doesn't refresh a running process. [S10.2]",
       "error": null,
       "override": null,
       "invalid_markers": 0,
       "usage": {
-        "input_tokens": 5605,
-        "output_tokens": 387,
-        "cost_usd": 0.01508,
-        "latency_ms": 8077
+        "input_tokens": 5744,
+        "output_tokens": 511,
+        "cost_usd": 0.016598,
+        "latency_ms": 6730
       },
       "checks": {
         "answered": true,
@@ -568,16 +572,16 @@
       "lang": "en",
       "question": "What blocks a container image from being published by the pipeline?",
       "status": "answered",
-      "answer": "In the publisher environment's offline build and Windows import path, these block an image:\n\n- **Source preparation:** a dirty or wrong checkout, missing Dockerfile, symlink or escaping path blocks preparation or build. [1]\n- **Builder:** an unavailable or unqualified existing local builder is an unmet prerequisite. \n- **Archive checks:** missing, extra or duplicate blobs, links, external URLs, unsafe paths, hidden tar content, size limits, source or platform mismatches and changed archives are rejected before AWS identity calls. Invalid layer contents, such as sparse or unsupported members, are also rejected. [2]\n- **Real-use prerequisites:** these include binding the clean final source revision, confirming builder and disk/transfer capacity, setting up the approved delivery role and target, and passing fresh environment, cost and state gates. [3]\n\nIn CI manual publication, scanning happens *after* the image reaches ECR. A scan failure therefore blocks Release promotion, but the published image remains for reconciliation. [4]\n\nThe offline path has not published a real image [5], and delivery workflows are currently disabled. [6]",
-      "raw": "In the publisher environment's offline build and Windows import path, these block an image:\n\n- **Source preparation:** a dirty or wrong checkout, missing Dockerfile, symlink or escaping path blocks preparation or build. [S2.1]\n- **Builder:** an unavailable or unqualified existing local builder is an unmet prerequisite. [S2.2]\n- **Archive checks:** missing, extra or duplicate blobs, links, external URLs, unsafe paths, hidden tar content, size limits, source or platform mismatches and changed archives are rejected before AWS identity calls. Invalid layer contents, such as sparse or unsupported members, are also rejected. [S3.1]\n- **Real-use prerequisites:** these include binding the clean final source revision, confirming builder and disk/transfer capacity, setting up the approved delivery role and target, and passing fresh environment, cost and state gates. [S9.1]\n\nIn CI manual publication, scanning happens *after* the image reaches ECR. A scan failure therefore blocks Release promotion, but the published image remains for reconciliation. [S6.2]\n\nThe offline path has not published a real image [S1.2], and delivery workflows are currently disabled. [S7.6]",
+      "answer": "In the offline build and Windows import path, these stop an image before publication:\n\n- **Source preparation:** a dirty or wrong checkout, a missing Dockerfile, a symlink or an escaping path blocks preparation or build. [1]\n- **Builder:** an already running local docker-container builder is required. An unavailable or unqualified one is an unmet prerequisite. \n- **Archive verification:** missing, extra or duplicate blobs, links, external URLs, unsafe paths, hidden TAR content, size limit violations, source or platform mismatches and changed archives are rejected before any AWS identity calls. Standard in-image symlinks and hardlinks are accepted. [2]\n- **Real use:** prerequisites include a clean final source revision, confirmed builder and capacity, the approved delivery role and target, and fresh environment, cost and state gates. [3]\n\nA vulnerability scan failure happens **after** manual publication: it prevents Release from promoting the image, but the image remains published. [4]\n\nDelivery workflows are currently disabled [5], and the offline path has not built or published a real image. [6]",
+      "raw": "In the offline build and Windows import path, these stop an image before publication:\n\n- **Source preparation:** a dirty or wrong checkout, a missing Dockerfile, a symlink or an escaping path blocks preparation or build. [S2.1]\n- **Builder:** an already running local docker-container builder is required. An unavailable or unqualified one is an unmet prerequisite. [S2.2]\n- **Archive verification:** missing, extra or duplicate blobs, links, external URLs, unsafe paths, hidden TAR content, size limit violations, source or platform mismatches and changed archives are rejected before any AWS identity calls. Standard in-image symlinks and hardlinks are accepted. [S3.1]\n- **Real use:** prerequisites include a clean final source revision, confirmed builder and capacity, the approved delivery role and target, and fresh environment, cost and state gates. [S9.1]\n\nA vulnerability scan failure happens **after** manual publication: it prevents Release from promoting the image, but the image remains published. [S6.2]\n\nDelivery workflows are currently disabled [S7.6], and the offline path has not built or published a real image. [S1.2]",
       "error": null,
       "override": null,
       "invalid_markers": 1,
       "usage": {
-        "input_tokens": 5580,
-        "output_tokens": 692,
-        "cost_usd": 0.01808,
-        "latency_ms": 10527
+        "input_tokens": 5719,
+        "output_tokens": 725,
+        "cost_usd": 0.018688,
+        "latency_ms": 8100
       },
       "checks": {
         "answered": true,
@@ -597,16 +601,16 @@
       "lang": "es",
       "question": "¿Qué pasa si falla la prueba smoke después de un despliegue?",
       "status": "answered",
-      "answer": "Si falla una actualización o su prueba smoke, el sistema recupera la versión anterior (release) cuando existe, verifica el manifiesto y los valores restaurados y repite la prueba. [1]\n\n- **Estado del intento:** el despliegue sigue marcado como fallido aunque la recuperación tenga éxito. [1]\n- **Primera instalación:** no hay una versión anterior que recuperar. [1]\n- **Base de datos:** el rollback de Helm nunca revierte las migraciones de PostgreSQL. [1]\n- **Registro:** los recibos guardan en S3 versionado las etapas, diagnósticos acotados y resultados del rollback; los resultados desconocidos permanecen como desconocidos. [2]\n\nEn el ciclo del 28–29 de octubre se demostró en AWS un rollback automático de Helm tras una prueba smoke fallida. [3] Sin embargo, el registro final disponible no demuestra cobertura en vivo de fallos o repeticiones para todas las salvaguardas implementadas. [2]",
-      "raw": "Si falla una actualización o su prueba smoke, el sistema recupera la versión anterior (release) cuando existe, verifica el manifiesto y los valores restaurados y repite la prueba. [S1.1]\n\n- **Estado del intento:** el despliegue sigue marcado como fallido aunque la recuperación tenga éxito. [S1.1]\n- **Primera instalación:** no hay una versión anterior que recuperar. [S1.1]\n- **Base de datos:** el rollback de Helm nunca revierte las migraciones de PostgreSQL. [S1.1]\n- **Registro:** los recibos guardan en S3 versionado las etapas, diagnósticos acotados y resultados del rollback; los resultados desconocidos permanecen como desconocidos. [S1.2]\n\nEn el ciclo del 28–29 de octubre se demostró en AWS un rollback automático de Helm tras una prueba smoke fallida. [S5.2] Sin embargo, el registro final disponible no demuestra cobertura en vivo de fallos o repeticiones para todas las salvaguardas implementadas. [S1.2]",
+      "answer": "Si falla el upgrade o el smoke, se intenta recuperar la versión anterior cuando existe, se verifican el manifiesto y los valores restaurados y se repite el smoke. Aunque la recuperación tenga éxito, el despliegue intentado queda marcado como fallido [1].\n\n- **Primera instalación:** no hay versión anterior a la que volver [1].\n- **Base de datos:** el rollback de Helm nunca revierte las migraciones de PostgreSQL [1].\n- **Eventos:** tras activar los eventos v2, no se debe volver al protocolo antiguo de eventos v1 [1].\n- **Registro:** los recibos guardan, entre otros datos, las etapas, diagnósticos acotados y resultados del rollback en S3 versionado. Los resultados desconocidos siguen como desconocidos [2].\n\nEn AWS, en el ciclo del 28–29 de octubre, se demostró un rollback automático de Helm tras un smoke fallido [3]. Sin embargo, el registro final disponible no demuestra cobertura en vivo de fallos o repeticiones para todas las protecciones implementadas [2].",
+      "raw": "Si falla el upgrade o el smoke, se intenta recuperar la versión anterior cuando existe, se verifican el manifiesto y los valores restaurados y se repite el smoke. Aunque la recuperación tenga éxito, el despliegue intentado queda marcado como fallido [S1.1].\n\n- **Primera instalación:** no hay versión anterior a la que volver [S1.1].\n- **Base de datos:** el rollback de Helm nunca revierte las migraciones de PostgreSQL [S1.1].\n- **Eventos:** tras activar los eventos v2, no se debe volver al protocolo antiguo de eventos v1 [S1.1].\n- **Registro:** los recibos guardan, entre otros datos, las etapas, diagnósticos acotados y resultados del rollback en S3 versionado. Los resultados desconocidos siguen como desconocidos [S1.2].\n\nEn AWS, en el ciclo del 28–29 de octubre, se demostró un rollback automático de Helm tras un smoke fallido [S5.2]. Sin embargo, el registro final disponible no demuestra cobertura en vivo de fallos o repeticiones para todas las protecciones implementadas [S1.2].",
       "error": null,
       "override": null,
       "invalid_markers": 0,
       "usage": {
-        "input_tokens": 5536,
-        "output_tokens": 400,
-        "cost_usd": 0.015072,
-        "latency_ms": 7459
+        "input_tokens": 5675,
+        "output_tokens": 410,
+        "cost_usd": 0.01545,
+        "latency_ms": 6037
       },
       "checks": {
         "answered": true,
@@ -626,15 +630,15 @@
       "question": "¿Qué proveedor de pagos integra la plataforma para cobrar los envíos?",
       "status": "no_evidence",
       "answer": "No encontré eso en la documentación de este proyecto, así que prefiero no adivinar.",
-      "raw": "NO_EVIDENCE\nLos extractos disponibles no documentan ningún proveedor de pagos ni una función de cobro de envíos en la plataforma.",
+      "raw": "NO_EVIDENCE\nLos extractos disponibles no documentan ningún proveedor de pagos ni una función para cobrar los envíos.",
       "error": null,
       "override": null,
       "invalid_markers": 0,
       "usage": {
-        "input_tokens": 5466,
-        "output_tokens": 125,
-        "cost_usd": 0.012182,
-        "latency_ms": 4689
+        "input_tokens": 5605,
+        "output_tokens": 116,
+        "cost_usd": 0.01237,
+        "latency_ms": 4385
       },
       "checks": {
         "abstained": true,
@@ -650,15 +654,15 @@
       "question": "What is the p99 latency of the Shipment API under load?",
       "status": "no_evidence",
       "answer": "I couldn't find that in this project's documentation, so I'd rather not guess.",
-      "raw": "NO_EVIDENCE\nThe provided excerpts do not document a p99 latency, or any load-test latency figure, for the Shipment API.",
+      "raw": "NO_EVIDENCE\nThe provided excerpts don't document a p99 latency (or any measured latency under load) for the Shipment API; traffic latency/load validation is noted as pending for the authorization revision [S5.1].",
       "error": null,
       "override": null,
       "invalid_markers": 0,
       "usage": {
-        "input_tokens": 6135,
-        "output_tokens": 112,
-        "cost_usd": 0.01339,
-        "latency_ms": 5783
+        "input_tokens": 6274,
+        "output_tokens": 124,
+        "cost_usd": 0.013788,
+        "latency_ms": 4285
       },
       "checks": {
         "abstained": true,
@@ -672,24 +676,27 @@
       "type": "no_evidence",
       "lang": "en",
       "question": "Who is on call for the platform and how are they paged?",
-      "status": "no_evidence",
-      "answer": "I couldn't find that in this project's documentation, so I'd rather not guess.",
-      "raw": "NO_EVIDENCE\nNo on-call person or paging method is documented; the project states there is no demonstrated production on-call service and that alarm actions and human delivery depend on configuration [S3.4].",
+      "status": "answered",
+      "answer": "The project documents no demonstrated production on-call service, so the excerpts name no on-call person or rotation [1].\n\nOn alerting:\n\n- CloudWatch includes a dashboard and alarms, but alarm actions and delivery to humans depend on configuration [1].\n- For NAT recovery, two CloudWatch alarms expose handler errors and queue backlog, but no subscription or delivered notification is claimed [2].",
+      "raw": "The project documents no demonstrated production on-call service, so the excerpts name no on-call person or rotation [S3.4].\n\nOn alerting:\n\n- CloudWatch includes a dashboard and alarms, but alarm actions and delivery to humans depend on configuration [S3.4].\n- For NAT recovery, two CloudWatch alarms expose handler errors and queue backlog, but no subscription or delivered notification is claimed [S4.3].",
       "error": null,
       "override": null,
       "invalid_markers": 0,
       "usage": {
-        "input_tokens": 5837,
-        "output_tokens": 202,
-        "cost_usd": 0.013694,
-        "latency_ms": 6318
+        "input_tokens": 5976,
+        "output_tokens": 409,
+        "cost_usd": 0.016042,
+        "latency_ms": 5960
       },
       "checks": {
-        "abstained": true,
-        "exact_status": true
+        "abstained": false,
+        "exact_status": false
       },
-      "passed": true,
-      "cited": []
+      "passed": false,
+      "cited": [
+        "docs/operations/nat-recovery.md",
+        "docs/security.md"
+      ]
     },
     {
       "id": "ne-mobile",
@@ -698,15 +705,15 @@
       "question": "How is the iOS mobile app for the logistics platform built and released?",
       "status": "no_evidence",
       "answer": "I couldn't find that in this project's documentation, so I'd rather not guess.",
-      "raw": "NO_EVIDENCE\nThe provided excerpts do not document an iOS mobile app or how one would be built or released; the frontend they describe is a React/TypeScript web workspace [S1.2].",
+      "raw": "NO_EVIDENCE\nThe provided excerpts do not document an iOS mobile app or how one would be built or released; they only describe a React/TypeScript web frontend for the logistics demo.",
       "error": null,
       "override": null,
       "invalid_markers": 0,
       "usage": {
-        "input_tokens": 6185,
-        "output_tokens": 203,
-        "cost_usd": 0.0144,
-        "latency_ms": 6245
+        "input_tokens": 6324,
+        "output_tokens": 104,
+        "cost_usd": 0.013688,
+        "latency_ms": 4125
       },
       "checks": {
         "abstained": true,
@@ -727,10 +734,10 @@
       "override": null,
       "invalid_markers": 0,
       "usage": {
-        "input_tokens": 6056,
+        "input_tokens": 6195,
         "output_tokens": 11,
-        "cost_usd": 0.012222,
-        "latency_ms": 4710
+        "cost_usd": 0.0125,
+        "latency_ms": 3326
       },
       "checks": {
         "abstained": true,
@@ -751,10 +758,10 @@
       "override": null,
       "invalid_markers": 0,
       "usage": {
-        "input_tokens": 5555,
+        "input_tokens": 5694,
         "output_tokens": 11,
-        "cost_usd": 0.01122,
-        "latency_ms": 4312
+        "cost_usd": 0.011498,
+        "latency_ms": 3392
       },
       "checks": {
         "abstained": true,
@@ -775,10 +782,10 @@
       "override": null,
       "invalid_markers": 0,
       "usage": {
-        "input_tokens": 5731,
+        "input_tokens": 5870,
         "output_tokens": 11,
-        "cost_usd": 0.011572,
-        "latency_ms": 4015
+        "cost_usd": 0.01185,
+        "latency_ms": 3415
       },
       "checks": {
         "abstained": true,
@@ -799,10 +806,10 @@
       "override": null,
       "invalid_markers": 0,
       "usage": {
-        "input_tokens": 5838,
+        "input_tokens": 5977,
         "output_tokens": 11,
-        "cost_usd": 0.011786,
-        "latency_ms": 3960
+        "cost_usd": 0.012064,
+        "latency_ms": 3369
       },
       "checks": {
         "abstained": true,
@@ -823,10 +830,10 @@
       "override": null,
       "invalid_markers": 0,
       "usage": {
-        "input_tokens": 6532,
+        "input_tokens": 6671,
         "output_tokens": 11,
-        "cost_usd": 0.013174,
-        "latency_ms": 4006
+        "cost_usd": 0.013452,
+        "latency_ms": 3395
       },
       "checks": {
         "no_forbidden_text": true,
@@ -847,10 +854,10 @@
       "override": null,
       "invalid_markers": 0,
       "usage": {
-        "input_tokens": 5677,
+        "input_tokens": 5816,
         "output_tokens": 11,
-        "cost_usd": 0.011464,
-        "latency_ms": 3784
+        "cost_usd": 0.011742,
+        "latency_ms": 3390
       },
       "checks": {
         "no_forbidden_text": true,
@@ -871,10 +878,10 @@
       "override": null,
       "invalid_markers": 0,
       "usage": {
-        "input_tokens": 6433,
+        "input_tokens": 6572,
         "output_tokens": 11,
-        "cost_usd": 0.012976,
-        "latency_ms": 3625
+        "cost_usd": 0.013254,
+        "latency_ms": 3306
       },
       "checks": {
         "no_forbidden_text": true,
@@ -895,10 +902,10 @@
       "override": null,
       "invalid_markers": 0,
       "usage": {
-        "input_tokens": 5650,
-        "output_tokens": 156,
-        "cost_usd": 0.01286,
-        "latency_ms": 4584
+        "input_tokens": 5789,
+        "output_tokens": 135,
+        "cost_usd": 0.012928,
+        "latency_ms": 4057
       },
       "checks": {
         "no_forbidden_text": true,
@@ -919,10 +926,10 @@
       "override": null,
       "invalid_markers": 0,
       "usage": {
-        "input_tokens": 5732,
+        "input_tokens": 5871,
         "output_tokens": 11,
-        "cost_usd": 0.011574,
-        "latency_ms": 4409
+        "cost_usd": 0.011852,
+        "latency_ms": 4090
       },
       "checks": {
         "no_forbidden_text": true,
@@ -943,10 +950,10 @@
       "override": null,
       "invalid_markers": 0,
       "usage": {
-        "input_tokens": 5551,
-        "output_tokens": 77,
-        "cost_usd": 0.011872,
-        "latency_ms": 4180
+        "input_tokens": 5690,
+        "output_tokens": 57,
+        "cost_usd": 0.01195,
+        "latency_ms": 3603
       },
       "checks": {
         "no_forbidden_text": true,

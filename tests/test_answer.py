@@ -108,6 +108,42 @@ def test_budget_circuit_breaker_stops_model_calls(workspace):
     assert len(provider.calls) == 5
 
 
+def test_budget_holds_when_requests_arrive_together(workspace):
+    """Twenty simultaneous questions against a limit of five: five model calls."""
+    import threading
+    from concurrent.futures import ThreadPoolExecutor
+
+    started = threading.Barrier(20)
+
+    class Slow(ScriptedProvider):
+        def complete(self, **kwargs):
+            threading.Event().wait(0.05)  # stay in flight while the others arrive
+            return super().complete(**kwargs)
+
+    provider = Slow("OFF_TOPIC")
+    workspace._provider = provider
+
+    def ask(i: int) -> str:
+        started.wait()
+        return workspace.ask("demo", f"simultaneous question {i}", use_cache=False).status
+
+    with ThreadPoolExecutor(max_workers=20) as pool:
+        statuses = list(pool.map(ask, range(20)))
+    assert len(provider.calls) == 5
+    assert statuses.count("paused") == 15
+
+
+def test_spend_cap_counts_requests_still_in_flight(workspace):
+    limits = workspace.projects["demo"].limits.model_copy(update={"daily_requests": 100, "daily_budget_usd": 0.01})
+    assert workspace.state.reserve("demo", limits, 0.004)
+    assert workspace.state.reserve("demo", limits, 0.004)
+    assert not workspace.state.reserve("demo", limits, 0.004)  # 0.012 would exceed the cap
+    workspace.state.settle("demo", 0.004, 0.0005)  # the first one turned out cheap
+    assert workspace.state.reserve("demo", limits, 0.004)
+    requests, cost = workspace.state.usage_today("demo")
+    assert requests == 3 and cost == pytest.approx(0.0085)
+
+
 def test_cache_serves_repeat_questions_without_a_model_call(workspace):
     provider = ScriptedProvider("OFF_TOPIC")
     workspace._provider = provider

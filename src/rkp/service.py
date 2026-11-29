@@ -11,7 +11,7 @@ from .answer import LANGUAGE_NAMES, build_prompt, detect_language, parse_answer
 from .config import ProjectConfig, load_projects
 from .embeddings import load_embedder
 from .policy import InvalidQuestion, StateStore, clean_question
-from .providers import Provider, ProviderError, create_provider, resolve_model
+from .providers import Provider, ProviderError, create_provider, estimate_cost, resolve_model
 from .retrieval import Hit, Retriever
 from .snapshot import Snapshot, current_sha, load_snapshot
 
@@ -19,7 +19,10 @@ TOP_K = 10
 MAX_OUTPUT_TOKENS = 700
 # Part of the answer-cache key. Bump it whenever retrieval or the prompt
 # changes, so answers produced by an older pipeline stop being served.
-PIPELINE_VERSION = "3"
+PIPELINE_VERSION = "4"
+# (input, output) tokens assumed for a request while it is in flight, for the
+# budget reservation. Deliberately above what a normal question uses.
+WORST_CASE_TOKENS = (10_000, 2_000)
 
 TRANSLATE_SYSTEM = (
     "You translate search queries into {language}. Reply with the translation of the text "
@@ -192,12 +195,13 @@ class Runtime:
             if cached:
                 return AskResult(**cached, sha=snapshot.sha, model=model, cached=True)
 
-        if enforce_budget and not self.state.within_budget(project_id, project.limits):
+        # Claim the request and a worst-case cost before any model call, then
+        # settle to the real cost. A failed call still counts as a request.
+        reserved = estimate_cost(model, *WORST_CASE_TOKENS)
+        if enforce_budget and not self.state.reserve(project_id, project.limits, reserved):
             return AskResult("paused", message("paused", language, project), language, sha=snapshot.sha)
 
-        query, query_cost = self.retrieval_query(project, text, language, model)
-        if enforce_budget and query_cost:
-            self.state.record(project_id, query_cost)
+        query, spent = self.retrieval_query(project, text, language, model)
         hits = self.retrieve(project_id, query)
         prompt = build_prompt(project, hits, text, language)
         try:
@@ -205,11 +209,13 @@ class Runtime:
                 system=prompt.system, user=prompt.user, model=model, max_tokens=MAX_OUTPUT_TOKENS
             )
         except ProviderError as exc:
+            if enforce_budget:
+                self.state.settle(project_id, reserved, spent)
             result = AskResult("error", message("error", language, project), language, sha=snapshot.sha)
             result.debug = {"error": str(exc)}
             return result
         if enforce_budget:
-            self.state.record(project_id, completion.cost_usd)
+            self.state.settle(project_id, reserved, spent + completion.cost_usd)
 
         parsed = parse_answer(completion.text, prompt, hits, project, snapshot.sha)
         answer = parsed.markdown if parsed.status == "answered" else message(parsed.status, language, project)
