@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Widget playground · {{project_id}}</title>
+    <link rel="stylesheet" href="/playground.css" />
+    <script src="/widget.js" defer></script>
+  </head>
+  <body>
+    <main>
+      <h1>Widget playground</h1>
+      <p>
+        Project <code>{{project_id}}</code>. This page is served with a strict
+        Content-Security-Policy (no inline scripts or styles) to check that the
+        widget works on locked-down sites.
+      </p>
+      <p>Open the assistant with the button in the bottom-right corner.</p>
+    </main>
+    <repo-assistant project="{{project_id}}"></repo-assistant>
+  </body>
+</html>

@@ -1,0 +1,37 @@
+id: cloud-native-eks-platform
+name: Cloud Native EKS Platform
+description: >
+  An AWS EKS platform portfolio: private .NET microservices behind API Gateway
+  and a VPC Link, reliable event delivery, a private CI/CD pipeline, Terraform
+  and Helm infrastructure, and an interactive logistics demo frontend.
+
+repository:
+  slug: Kendall04/cloud-native-eks-platform
+  ref: main
+
+knowledge:
+  include:
+    - README.md
+    - SECURITY.md
+    - docs/**/*.md
+    - frontend/README.md
+
+assistant:
+  languages: [en, es]
+  welcome:
+    en: Ask me about the platform's architecture, security and delivery pipeline. Every answer links to the exact lines in the repository.
+    es: Pregúntame sobre la arquitectura, la seguridad y el pipeline de entrega de la plataforma. Cada respuesta enlaza a las líneas exactas del repositorio.
+  suggested_questions:
+    en:
+      - How do requests reach the private microservices?
+      - How are events delivered reliably between services?
+      - How does the private CI/CD pipeline deploy to the cluster?
+    es:
+      - ¿Cómo llegan las peticiones a los microservicios privados?
+      - ¿Cómo se entregan los eventos de forma fiable entre servicios?
+      - ¿Cómo despliega el pipeline privado de CI/CD en el clúster?
+
+widget:
+  allowed_origins:
+    - http://127.0.0.1:5173
+  accent: "#bcf276"

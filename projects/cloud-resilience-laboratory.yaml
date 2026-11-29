@@ -1,0 +1,41 @@
+id: cloud-resilience-laboratory
+name: Cloud Resilience Laboratory
+description: >
+  An AWS ECS resilience lab built with Terraform and Terragrunt around a .NET
+  API: blue/green delivery, NAT instance recovery, supervised SQL Server backup
+  and restore, IAM hardening, and the evidence produced by its validation runs.
+
+repository:
+  slug: Kendall04/cloud-resilience-laboratory
+  ref: main
+
+knowledge:
+  include:
+    - README.md
+    - docs/**/*.md
+    - terraform/docs/**/*.md
+    - operations/**/*.md
+    - portfolio/product/*.md
+  exclude:
+    - docs/interactive/ARCHIFY-THIRD-PARTY-NOTICES.md
+
+assistant:
+  languages: [en, es]
+  welcome:
+    en: Ask me how this lab is built and how it recovers from failures. Every answer links to the exact lines in the repository.
+    es: Pregúntame cómo está construido este laboratorio y cómo se recupera de fallos. Cada respuesta enlaza a las líneas exactas del repositorio.
+  suggested_questions:
+    en:
+      - How does the blue/green deployment work?
+      - What happens when the NAT instance fails?
+      - How is the SQL Server database backed up and restored?
+    es:
+      - ¿Cómo funciona el despliegue blue/green?
+      - ¿Qué pasa cuando falla la instancia NAT?
+      - ¿Cómo se respalda y restaura la base de datos SQL Server?
+
+widget:
+  allowed_origins:
+    - http://127.0.0.1:4182   # the demo's local server
+    - http://127.0.0.1:4192   # alternate local port
+  accent: "#bcf276"
