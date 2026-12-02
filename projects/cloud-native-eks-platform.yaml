@@ -36,4 +36,5 @@ assistant:
 widget:
   allowed_origins:
     - http://127.0.0.1:5173
+    - https://d3ujivegzs1gn7.cloudfront.net   # the public demo, which serves the assistant under /assistant
   accent: "#bcf276"

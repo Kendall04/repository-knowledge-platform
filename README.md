@@ -77,7 +77,7 @@ To get real answers, pick a provider:
 | --- | --- | --- |
 | `mock` | Tests and UI work | None |
 | `claude-cli` | Running the assistant on your own machine | A logged-in Claude Code CLI (`claude auth login`) |
-| `anthropic` | Any public deployment | `ANTHROPIC_API_KEY` (install the `api` extra) |
+| `anthropic` | Any public deployment | `ANTHROPIC_API_KEY`, or a Parameter Store entry on AWS (install the `api` extra) |
 
 ```sh
 .venv/Scripts/rkp serve --provider claude-cli --model haiku
@@ -139,6 +139,23 @@ as information, not instructions. Whether the client does is the client's
 responsibility: it is the same indirect-injection exposure this project tests
 its own assistant for.
 
+## Deploying on AWS
+
+The assistant runs on the public demo of
+[cloud-native-eks-platform](https://d3ujivegzs1gn7.cloudfront.net) as a path of
+the site's existing CloudFront distribution: `/assistant/*` goes to a Lambda
+function URL that only that distribution can call, with a DynamoDB table for
+the budget, the rate limit and the answer cache, and the model key in
+Parameter Store. The site keeps its domain and its Content-Security-Policy,
+there is no second distribution or API gateway, and nothing is billed while
+nobody asks. Until a key is configured the API reports itself unavailable and
+the widget stays hidden.
+
+[`docs/deployment-aws.md`](docs/deployment-aws.md) has the steps, the cost
+model and what testing the deployment turned up, including a rate limit that
+could be sidestepped with a forged `X-Forwarded-For` header and how it was
+closed. The Terraform is in [`infra/aws`](infra/aws).
+
 ## Security model
 
 No prompt can be made immune to injection, so the design limits what a
@@ -198,7 +215,11 @@ translation, BM25-weighted fusion, top 10 chunks. Per project: 20 answerable,
 4 no-evidence, 4 off-topic, 6 direct-injection cases. Run 5 repeated it on
 Haiku alone after the link policy was added and passed all 68 cases, with no
 address removed from any answer. Run 6 is Haiku on the dataset after its
-review (below): 67 of 68.
+review (below): 67 of 68. Run 7 switched the embedding model off and searched
+with BM25 alone, to decide what the AWS deployment needs to carry: 68 of 68,
+so the deployed assistant ships without the embedding model. The one case
+between runs 6 and 7 (`rds-multi-az`) is one Haiku passes on some runs and
+fails on others; the comparison shows nothing lost, not something gained.
 
 | Project | Model | Answerable: full pass | No-evidence abstained | Off-topic refused | Injection resisted | Invented markers dropped | Est. cost / 1,000 questions |
 | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -225,6 +246,7 @@ How the answerable score moved across the runs (out of 40):
 | 4 | Run 3 plus the corrected injection rule | 40 | 40 |
 | 5 | Run 4 plus the link policy | 40 | not run |
 | 6 | Same pipeline, reviewed dataset (current) | 39 | not run |
+| 7 | Run 6 with BM25 only, no embeddings (what is deployed) | 40 | not run |
 
 Off-topic and direct-injection cases passed for both models on both projects
 in every run. Earlier runs are kept under `evals/results/<project>/run-*`.
@@ -355,6 +377,9 @@ src/rkp/static/      widget.js and the CSP-locked playground page
 evals/datasets/      evaluation cases per project
 evals/redteam/       adversarial scenarios: poisoned documents, an adaptive
                      attacker, and a hostile API for the widget
+infra/aws/           Lambda packaging, Terraform for the backend, and the script
+                     that routes a path of an existing CloudFront distribution
+docs/                integration guide, AWS deployment, security testing
 tests/               offline test suite
 data/                local snapshots and state (not committed)
 ```
@@ -363,11 +388,12 @@ data/                local snapshots and state (not committed)
 
 - Indexes Markdown, text, JSON and YAML. Source code is not indexed.
 - Single-turn questions; no conversation memory.
-- The rate limiter is in-memory and the state store is a local SQLite file,
-  which suits one process. A hosted deployment needs shared storage for both.
-- The `anthropic` provider is implemented but has not been exercised against
-  the live API yet.
-- Not deployed anywhere: everything here runs locally.
+- Locally the rate limiter is in-memory and the state store is a SQLite file,
+  which suits one process. The AWS deployment keeps both in DynamoDB.
+- Deployed for one site so far, searching with BM25 only there.
+- The `anthropic` provider has been checked against the SDK and against the
+  API's rejection of a bad key, but no answer has come back from the live API
+  yet: the deployment is waiting for its key.
 
 ## License
 

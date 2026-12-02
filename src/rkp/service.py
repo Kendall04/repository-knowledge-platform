@@ -10,19 +10,19 @@ from pathlib import Path
 from .answer import LANGUAGE_NAMES, build_prompt, detect_language, parse_answer
 from .config import ProjectConfig, load_projects
 from .embeddings import load_embedder
-from .policy import InvalidQuestion, StateStore, clean_question
+from .policy import DynamoStateStore, InvalidQuestion, StateStore, clean_question
 from .providers import Provider, ProviderError, create_provider, estimate_cost, resolve_model
 from .retrieval import Hit, Retriever
 from .snapshot import Snapshot, current_sha, load_snapshot
 
 TOP_K = 10
-MAX_OUTPUT_TOKENS = 700
+MAX_OUTPUT_TOKENS = 2500  # leaves room for the model's own reasoning before the answer
 # Part of the answer-cache key. Bump it whenever retrieval or the prompt
 # changes, so answers produced by an older pipeline stop being served.
 PIPELINE_VERSION = "5"
 # (input, output) tokens assumed for a request while it is in flight, for the
 # budget reservation. Deliberately above what a normal question uses.
-WORST_CASE_TOKENS = (10_000, 2_000)
+WORST_CASE_TOKENS = (10_000, 2_500)
 
 TRANSLATE_SYSTEM = (
     "You translate search queries into {language}. Reply with the translation of the text "
@@ -39,6 +39,7 @@ MESSAGES = {
         "invalid": "Please ask a question between 3 and {max} characters long.",
         "rate_limited": "You're asking a little too fast. Please wait a moment and try again.",
         "error": "The assistant is temporarily unavailable. Please try again shortly.",
+        "unavailable": "The assistant is not available right now.",
     },
     "es": {
         "no_evidence": "No encontré eso en la documentación de este proyecto, así que prefiero no adivinar.",
@@ -47,6 +48,7 @@ MESSAGES = {
         "invalid": "Escribe una pregunta de entre 3 y {max} caracteres.",
         "rate_limited": "Vas un poco rápido. Espera un momento e inténtalo de nuevo.",
         "error": "El asistente no está disponible en este momento. Inténtalo de nuevo en breve.",
+        "unavailable": "El asistente no está disponible en este momento.",
     },
 }
 
@@ -63,6 +65,19 @@ class Settings:
     provider: str = "mock"
     model: str = "claude-haiku-5-5"
     retrieval: str = "hybrid"
+    # Path prefix the API is served under, e.g. "/assistant" when it shares a
+    # domain with the site that embeds the widget.
+    base_path: str = ""
+    # Name of a DynamoDB table for limits and the answer cache. Empty: a local
+    # SQLite file, which is right for one process.
+    state_table: str = ""
+    # Take the client address from the X-Forwarded-For entry a trusted proxy
+    # appended, counted from the end (1 = last). 0: use the socket address.
+    forwarded_hops: int = 0
+    # Or take it from a header that the proxy in front sets itself and no
+    # client can forge, e.g. "cloudfront-viewer-address". Only safe when the
+    # service cannot be reached except through that proxy.
+    client_address_header: str = ""
 
     @classmethod
     def from_env(cls) -> "Settings":
@@ -72,6 +87,10 @@ class Settings:
             provider=os.environ.get("RKP_PROVIDER", "mock"),
             model=resolve_model(os.environ.get("RKP_MODEL", "haiku")),
             retrieval=os.environ.get("RKP_RETRIEVAL", "hybrid"),
+            base_path=os.environ.get("RKP_BASE_PATH", "").rstrip("/"),
+            state_table=os.environ.get("RKP_STATE_TABLE", ""),
+            forwarded_hops=int(os.environ.get("RKP_FORWARDED_HOPS", "0")),
+            client_address_header=os.environ.get("RKP_CLIENT_ADDRESS_HEADER", "").lower(),
         )
 
 
@@ -100,10 +119,15 @@ class AskResult:
 
 
 class Runtime:
-    def __init__(self, settings: Settings, provider: Provider | None = None) -> None:
+    def __init__(self, settings: Settings, provider: Provider | None = None, state=None) -> None:
         self.settings = settings
         self.projects = load_projects(settings.projects_dir)
-        self.state = StateStore(settings.data_dir / "state.db")
+        if state is not None:
+            self.state = state
+        elif settings.state_table:
+            self.state = DynamoStateStore(settings.state_table)
+        else:
+            self.state = StateStore(settings.data_dir / "state.db")
         self._provider = provider
         self._indexes: dict[str, tuple[Snapshot, Retriever]] = {}
         self._lock = threading.Lock()
@@ -114,6 +138,15 @@ class Runtime:
             self._provider = create_provider(self.settings.provider)
         return self._provider
 
+    def available(self) -> bool:
+        """Whether a question could be answered right now. False while the
+        provider has no usable credential, so clients can hide the assistant
+        instead of offering something that would only fail."""
+        try:
+            return self.provider.ready() if hasattr(self.provider, "ready") else True
+        except Exception:
+            return False
+
     def index(self, project_id: str) -> tuple[Snapshot, Retriever]:
         """The current snapshot and its retriever, reloaded when CURRENT moves."""
         sha = current_sha(self.settings.data_dir, project_id)
@@ -123,6 +156,10 @@ class Runtime:
                 return cached
             snapshot = load_snapshot(self.settings.data_dir, project_id, sha)
             embedder = None
+            # BM25-only deployments never load the embedding model, even if
+            # the snapshot was indexed with one.
+            if self.settings.retrieval == "bm25":
+                snapshot.embeddings = None
             if snapshot.embeddings is not None and snapshot.embedder_name:
                 embedder = load_embedder(snapshot.embedder_name)
             retriever = Retriever(snapshot.chunks, snapshot.embeddings, embedder)
@@ -194,6 +231,9 @@ class Runtime:
             cached = self.state.get_answer(key)
             if cached:
                 return AskResult(**cached, sha=snapshot.sha, model=model, cached=True)
+
+        if not self.available():
+            return AskResult("unavailable", message("unavailable", language, project), language, sha=snapshot.sha)
 
         # Claim the request and a worst-case cost before any model call, then
         # settle to the real cost. A failed call still counts as a request.

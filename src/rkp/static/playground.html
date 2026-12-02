@@ -4,8 +4,8 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Widget playground · {{project_id}}</title>
-    <link rel="stylesheet" href="/playground.css" />
-    <script src="/widget.js" defer></script>
+    <link rel="stylesheet" href="{{base}}/playground.css" />
+    <script src="{{base}}/widget.js" defer></script>
   </head>
   <body>
     <main>
@@ -17,6 +17,6 @@
       </p>
       <p>Open the assistant with the button in the bottom-right corner.</p>
     </main>
-    <repo-assistant project="{{project_id}}"></repo-assistant>
+    <repo-assistant project="{{project_id}}" api="{{base}}"></repo-assistant>
   </body>
 </html>

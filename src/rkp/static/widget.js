@@ -73,6 +73,7 @@
       color: var(--rkp-text);
     }
     :host([position="left"]) { right: auto; left: 20px; }
+    :host([hidden]) { display: none; }
     :host([data-theme="dark"]) {
       --rkp-bg: #15181d;
       --rkp-surface: #1f242b;
@@ -228,6 +229,12 @@
     }
   }
 
+  async function sha256Hex(text) {
+    if (!(globalThis.crypto && crypto.subtle)) return null; // not a secure context
+    const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
+    return [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, "0")).join("");
+  }
+
   function rangeLabel(citation, strings) {
     return citation.start_line === citation.end_line
       ? `${strings.line} ${citation.start_line}`
@@ -323,6 +330,7 @@
     connectedCallback() {
       if (this._built) return;
       this._built = true;
+      this.hidden = true; // shown once the project has loaded and can answer
       this._api = (this.getAttribute("api") || SCRIPT_ORIGIN).replace(/\/+$/, "");
       this._projectId = this.getAttribute("project") || "";
       this._applyStyles();
@@ -424,13 +432,16 @@
         const response = await fetch(`${this._api}/v1/projects/${encodeURIComponent(this._projectId)}`);
         if (!response.ok) throw new Error(`HTTP ${response.status}`);
         this._project = await response.json();
-      } catch {
-        this._title.textContent = this._projectId;
-        this._notice(this._t.unavailable);
-        this._input.disabled = true;
-        this._send.disabled = true;
+      } catch (error) {
+        // Stay hidden: a site should not show an assistant that cannot answer.
+        console.warn(`repo-assistant: project "${this._projectId}" could not be loaded from ${this._api || "this origin"}`, error);
         return;
       }
+      if (this._project.available === false) {
+        console.info("repo-assistant: the assistant is not available yet, so it stays hidden");
+        return;
+      }
+      this.hidden = false;
       const project = this._project;
       this._lang = this._pickLanguage(project.languages || ["en"]);
       const t = this._t;
@@ -503,13 +514,15 @@
 
       let payload = null;
       try {
+        const body = JSON.stringify({ question, language: this._lang });
+        const headers = { "Content-Type": "application/json" };
+        // An API behind a signing proxy (CloudFront in front of a Lambda
+        // function URL) needs the body hash to sign the request with.
+        const hash = await sha256Hex(body);
+        if (hash) headers["x-amz-content-sha256"] = hash;
         const response = await fetch(
           `${this._api}/v1/projects/${encodeURIComponent(this._projectId)}/ask`,
-          {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ question, language: this._lang }),
-          }
+          { method: "POST", headers, body }
         );
         payload = await response.json();
       } catch {

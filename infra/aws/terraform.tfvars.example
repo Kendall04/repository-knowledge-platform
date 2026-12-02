@@ -1,0 +1,6 @@
+# Copy to terraform.tfvars (not committed) and fill in.
+profile                    = "my-aws-profile"
+cloudfront_distribution_id = "EXXXXXXXXXXXXX"
+
+# "mock" answers without a model, to test the path end to end before a key exists.
+# provider_name = "mock"

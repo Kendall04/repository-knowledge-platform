@@ -124,6 +124,11 @@ The site's origin must be listed in `widget.allowed_origins`, exactly as the
 browser sends it (scheme, host and port, no trailing slash). Restart the server
 after editing a project file.
 
+The widget shows itself only once the project endpoint reports the assistant
+as available, so the tags can be on a page before the service behind them has
+a model key. To serve the API from the site's own domain, as a path of its
+CloudFront distribution, see [deployment-aws.md](deployment-aws.md).
+
 ### Sites with a Content-Security-Policy
 
 The widget needs two allowances and nothing else:

@@ -7,6 +7,13 @@ __pycache__/
 # usage counters and the answer cache.
 data/
 
+# Deployment: build output, local Terraform state and account-specific values.
+infra/aws/build/
+infra/aws/backups/
+infra/aws/.terraform/
+infra/aws/*.tfstate*
+infra/aws/terraform.tfvars
+
 # Machine-specific editor and launcher settings.
 .claude/
 

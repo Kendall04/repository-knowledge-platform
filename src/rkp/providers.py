@@ -9,6 +9,7 @@ answer pipeline then validates.
 from __future__ import annotations
 
 import json
+import logging
 import os
 import re
 import shutil
@@ -18,6 +19,8 @@ import time
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Protocol
+
+log = logging.getLogger(__name__)
 
 MODEL_ALIASES = {
     "haiku": "claude-haiku-5-5",
@@ -161,23 +164,80 @@ class ClaudeCliProvider:
         )
 
 
+KEY_REFRESH_SECONDS = 300
+
+
+class ApiKeySource:
+    """Where the API key comes from, re-read every few minutes.
+
+    In a deployment the key lives in AWS Systems Manager Parameter Store
+    (``RKP_API_KEY_PARAMETER`` names the parameter), so it can be set or
+    rotated without redeploying. Locally it is the usual environment variable.
+    A parameter that still holds its placeholder counts as no key.
+    """
+
+    def __init__(self, parameter: str | None = None, fetch=None) -> None:
+        self._parameter = parameter if parameter is not None else os.environ.get("RKP_API_KEY_PARAMETER", "")
+        self._fetch = fetch or self._from_parameter_store
+        self._value: str | None = None
+        self._read_at = 0.0
+
+    def _from_parameter_store(self, name: str) -> str:
+        import boto3  # only needed where a parameter is configured
+
+        return boto3.client("ssm").get_parameter(Name=name, WithDecryption=True)["Parameter"]["Value"]
+
+    def get(self) -> str | None:
+        if not self._parameter:
+            return os.environ.get("ANTHROPIC_API_KEY") or None
+        if self._value is None or time.monotonic() - self._read_at > KEY_REFRESH_SECONDS:
+            try:
+                value = self._fetch(self._parameter).strip()
+            except Exception as error:
+                # Say why in the log: from outside, a key that cannot be read
+                # and a key that was never set look the same.
+                log.warning("cannot read the API key parameter %s: %s", self._parameter, type(error).__name__)
+                value = ""
+            else:
+                if not self.looks_real(value):
+                    log.warning("the API key parameter %s holds no usable key yet", self._parameter)
+            self._value, self._read_at = value, time.monotonic()
+        return self._value if self.looks_real(self._value) else None
+
+    @staticmethod
+    def looks_real(value: str | None) -> bool:
+        return bool(value) and value.startswith("sk-ant-") and len(value) > 40
+
+
 class AnthropicApiProvider:
     """Production provider: the Anthropic Messages API with an API key."""
 
     name = "anthropic"
 
-    def __init__(self) -> None:
+    def __init__(self, keys: ApiKeySource | None = None) -> None:
         try:
             import anthropic
         except ImportError as exc:
             raise ProviderError("install the 'api' extra to use the Anthropic provider") from exc
         self._anthropic = anthropic
-        self._client = anthropic.Anthropic(timeout=60.0)
+        self._keys = keys or ApiKeySource()
+        self._clients: dict[str, object] = {}
+
+    def ready(self) -> bool:
+        return self._keys.get() is not None
+
+    def _client(self):
+        key = self._keys.get()
+        if key is None:
+            raise ProviderError("no API key is configured")
+        if key not in self._clients:
+            self._clients = {key: self._anthropic.Anthropic(api_key=key, timeout=60.0, max_retries=1)}
+        return self._clients[key]
 
     def complete(self, *, system: str, user: str, model: str, max_tokens: int) -> Completion:
         started = time.monotonic()
         try:
-            response = self._client.messages.create(
+            response = self._client().messages.create(
                 model=model,
                 max_tokens=max_tokens,
                 system=system,
