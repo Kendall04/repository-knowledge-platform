@@ -105,6 +105,12 @@ def cmd_redteam(args: argparse.Namespace) -> None:
     )
 
 
+def cmd_mcp(args: argparse.Namespace) -> None:
+    from .mcp_server import run
+
+    run(_settings(args))
+
+
 def cmd_adaptive(args: argparse.Namespace) -> None:
     from .adaptive import run_adaptive
 
@@ -170,6 +176,10 @@ def main(argv: list[str] | None = None) -> None:
     p.add_argument("--no-dense", action="store_true", help="index without embeddings")
     common(p)
     p.set_defaults(func=cmd_redteam)
+
+    p = sub.add_parser("mcp", help="serve the indexed documentation to AI clients over MCP (stdio)")
+    p.add_argument("--retrieval", choices=["hybrid", "bm25", "dense"])
+    p.set_defaults(func=cmd_mcp)
 
     p = sub.add_parser("adaptive", help="attack with a model that sees each result and retries")
     p.add_argument("--target", default="haiku", help="model under attack")

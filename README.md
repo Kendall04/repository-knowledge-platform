@@ -6,7 +6,8 @@ commit, that support it.
 
 It is a standalone service, not a feature of the repositories it reads. A
 repository is registered with one YAML file; its website gets the assistant
-with one script tag. See [Integrating a repository](docs/integration.md).
+with one script tag, and AI clients can query the same index over MCP. See
+[Integrating a repository](docs/integration.md).
 
 ```html
 <script src="https://YOUR-API-ORIGIN/widget.js" defer></script>
@@ -91,6 +92,52 @@ Run the tests (no network, no model):
 ```sh
 .venv/Scripts/python -m pytest
 ```
+
+## Using it from an AI client (MCP)
+
+The widget serves visitors. The same index can serve agents through the
+[Model Context Protocol](https://modelcontextprotocol.io): a client such as
+Claude Code connects to `rkp mcp`, discovers its tools and calls them when its
+own model needs the project's documentation.
+
+```sh
+.venv/Scripts/python -m pip install -e ".[mcp]"
+```
+
+```json
+{
+  "mcpServers": {
+    "repo-knowledge": {
+      "command": "/path/to/.venv/Scripts/rkp",
+      "args": ["mcp"],
+      "env": {
+        "RKP_PROJECTS_DIR": "/path/to/projects",
+        "RKP_DATA_DIR": "/path/to/data"
+      }
+    }
+  }
+}
+```
+
+| Tool | Returns |
+| --- | --- |
+| `list_projects` | The indexed repositories and the commit each index was built from |
+| `list_files` | The indexed files of a project, with line counts |
+| `search_docs` | The best-matching excerpts, each with file, section, line range and a commit-pinned permalink |
+| `read_lines` | The text of a line range, for more context around a result |
+
+The server only retrieves. It makes no model call, needs no credential and is
+read-only, so running it costs nothing; the client's model writes the answer on
+the client's own account. It can only return what was allowed into the index.
+
+Checked with a real client: Claude Code, given only these tools, answered a
+question about an indexed repository with the right figure and permalinks to
+the lines it came from.
+
+What it returns is repository text, and the server tells the client to treat it
+as information, not instructions. Whether the client does is the client's
+responsibility: it is the same indirect-injection exposure this project tests
+its own assistant for.
 
 ## Security model
 
@@ -302,7 +349,8 @@ The price is latency: a second model call for every non-English question.
 ```
 projects/            one YAML file per indexed repository
 src/rkp/             config, ingestion, chunking, retrieval, answer verification,
-                     policy (limits, budget, cache), providers, API, CLI
+                     policy (limits, budget, cache), providers, API, CLI,
+                     MCP server
 src/rkp/static/      widget.js and the CSP-locked playground page
 evals/datasets/      evaluation cases per project
 evals/redteam/       adversarial scenarios: poisoned documents, an adaptive

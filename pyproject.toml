@@ -25,6 +25,8 @@ dependencies = [
 dense = ["fastembed>=0.5"]
 # Production provider: the Anthropic Messages API with an API key.
 api = ["anthropic>=1.0"]
+# Model Context Protocol server (`rkp mcp`).
+mcp = ["mcp>=2.0"]
 dev = ["pytest>=8"]
 
 [project.scripts]
