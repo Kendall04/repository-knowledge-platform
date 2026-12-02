@@ -185,13 +185,16 @@ resource "aws_cloudfront_function" "viewer_address" {
   runtime = "cloudfront-js-2.0"
   comment = "Passes the viewer address to the repository assistant"
   publish = true
-  code    = <<-EOT
-    function handler(event) {
-      var request = event.request;
-      request.headers['${local.viewer_address_header}'] = { value: event.viewer.ip };
-      return request;
-    }
-  EOT
+  # Joined rather than a heredoc so the code does not change with this file's
+  # line endings.
+  code = join("\n", [
+    "function handler(event) {",
+    "  var request = event.request;",
+    "  request.headers['${local.viewer_address_header}'] = { value: event.viewer.ip };",
+    "  return request;",
+    "}",
+    "",
+  ])
 }
 
 resource "aws_cloudfront_origin_access_control" "api" {
