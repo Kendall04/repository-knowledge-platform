@@ -1,5 +1,5 @@
 [build-system]
-requires = ["setuptools>=69"]
+requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
 
 [project]
@@ -7,6 +7,9 @@ name = "repository-knowledge-platform"
 version = "0.1.0"
 description = "Turn a public GitHub repository into an assistant that answers from its docs and cites commit-pinned line ranges."
 readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+authors = [{ name = "Kendall Fernandez" }]
 requires-python = ">=3.11"
 dependencies = [
   "fastapi>=0.115",
