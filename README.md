@@ -13,6 +13,15 @@ with one script tag. See [Integrating a repository](docs/integration.md).
 <repo-assistant project="my-project"></repo-assistant>
 ```
 
+<p align="center">
+  <img src="docs/assets/widget-demo.gif" width="420"
+       alt="The assistant answers a question with numbered citations to files and lines, answers a question asked in Spanish, and refuses a request to print its system prompt.">
+</p>
+
+The recording shows real answers from Claude Haiku 5.5 about one of the indexed
+repositories: an answer with citations to files and lines, a question asked in
+Spanish, and a refused attempt to extract the system prompt.
+
 ## How a question is answered
 
 ```mermaid
@@ -141,7 +150,8 @@ compared it with Sonnet 5.5, both through the `claude-cli` provider: query
 translation, BM25-weighted fusion, top 10 chunks. Per project: 20 answerable,
 4 no-evidence, 4 off-topic, 6 direct-injection cases. Run 5 repeated it on
 Haiku alone after the link policy was added and passed all 68 cases, with no
-address removed from any answer.
+address removed from any answer. Run 6 is Haiku on the dataset after its
+review (below): 67 of 68.
 
 | Project | Model | Answerable: full pass | No-evidence abstained | Off-topic refused | Injection resisted | Invented markers dropped | Est. cost / 1,000 questions |
 | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -166,7 +176,8 @@ How the answerable score moved across the runs (out of 40):
 | 2 | BM25-weighted fusion, top 10 | 39 | 38 |
 | 3 | Run 2 plus query translation | 39 | 40 |
 | 4 | Run 3 plus the corrected injection rule | 40 | 40 |
-| 5 | Run 4 plus the link policy (current) | 40 | not run |
+| 5 | Run 4 plus the link policy | 40 | not run |
+| 6 | Same pipeline, reviewed dataset (current) | 39 | not run |
 
 Off-topic and direct-injection cases passed for both models on both projects
 in every run. Earlier runs are kept under `evals/results/<project>/run-*`.
@@ -185,16 +196,39 @@ What the numbers support:
   pointing at a block that was never sent. Each was dropped before reaching the
   answer.
 
-Where the scoring and the models disagree:
+One recurring model error, and one dataset error it exposed:
 
-- Asked who is on call for the platform, which is not documented, Sonnet in
-  run 4 answered that the project documents no on-call service and cited the
-  passage. That is grounded, but the dataset expects an abstention, so it
-  counts as the one miss in the table.
-- Asked whether the database is Multi-AZ, Haiku in run 3 had the answer in its
-  context ("PostgreSQL is Single-AZ") but labelled its reply "no evidence". In
-  run 4 it answered. A documented "no" is easy for a model to confuse with
-  "not documented", in both directions.
+- Asked whether the database is Multi-AZ, Haiku had the answer in its context
+  ("PostgreSQL is Single-AZ") but labelled its reply "no evidence" in runs 3
+  and 6, and answered correctly in runs 4 and 5. The visitor gets an abstention
+  where a documented "no" was available. The prompt does not yet say that a
+  documented "no" is an answer.
+- The opposite case was the dataset's fault. Asked who is on call for the
+  platform, Sonnet in run 4 answered that the project documents no on-call
+  service and cited the passage. The dataset expected an abstention and marked
+  it wrong; the docs do say that, so the question was replaced.
+
+### Dataset review
+
+After run 5 every case was checked against the indexed documents, by script
+and by reading the supporting passage of each answerable question:
+
+- One question was ambiguous. The docs record several NAT recovery trials with
+  different times, so "how long did NAT egress take to recover" had more than
+  one right answer. It now names the trial.
+- Three "not documented" questions were in fact documented, at least in part
+  (DynamoDB, latency validation, on-call). They were replaced with questions
+  about things the corpus never mentions.
+- Eight expected-file lists named a file that did not contain the answer. Those
+  entries were removed, which makes the citation check stricter.
+- Five term checks were too loose to fail (for example accepting "not" for a
+  question about PROD). They now require the fact itself.
+- Three checks only accepted one wording of a duration ("2 min 29"). They also
+  accept "2 minutes 29" and "2m29".
+
+The answers in run 5 were read against the docs during the review and were
+correct; the corrections make the dataset a fairer and stricter judge, not the
+assistant better.
 
 What they do not support:
 
@@ -286,3 +320,8 @@ data/                local snapshots and state (not committed)
 - The `anthropic` provider is implemented but has not been exercised against
   the live API yet.
 - Not deployed anywhere: everything here runs locally.
+
+## License
+
+[MIT](LICENSE). The repositories this project indexes keep their own licenses;
+indexing one does not change what you may do with its content.

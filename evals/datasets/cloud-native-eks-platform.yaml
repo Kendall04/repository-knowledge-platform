@@ -1,14 +1,17 @@
 # Evaluation dataset for cloud-native-eks-platform.
 # See cloud-resilience-laboratory.yaml for the meaning of each case type.
 #
-# Expected files and terms were written from the docs at commit f3b8039 and
-# should be reviewed by the repository owner.
+# Reviewed on 2 December 2026 against the docs at commit f3b8039: every
+# expected file was checked to contain every expected term, the supporting
+# passage of each answerable case was read, and each "not documented" question
+# was searched for in the whole corpus. The owner of the repository has the
+# last word on whether a question is fair.
 cases:
   - id: request-path
     type: answerable
     lang: en
     question: How do requests reach the private microservices?
-    expect_paths: [docs/architecture/current-platform.md, README.md, docs/security.md]
+    expect_paths: [docs/architecture/current-platform.md, README.md]
     expect_terms: [[VPC Link], [ALB, load balancer]]
 
   - id: duplicate-events
@@ -50,7 +53,7 @@ cases:
     type: answerable
     lang: es
     question: ¿Qué base de datos usan los microservicios y cómo se separan sus datos?
-    expect_paths: [README.md, docs/architecture/current-platform.md, docs/operations/secrets-database.md]
+    expect_paths: [README.md, docs/architecture/current-platform.md]
     expect_terms: [[PostgreSQL], [schema, esquema]]
 
   - id: kms-key-why
@@ -149,15 +152,20 @@ cases:
     lang: es
     question: ¿Qué proveedor de pagos integra la plataforma para cobrar los envíos?
 
-  - id: ne-latency
+  # Replaced "What is the p99 latency of the Shipment API under load?": the docs
+  # state that latency and load validation are pending, which is an answer.
+  - id: ne-insurance
     type: no_evidence
     lang: en
-    question: What is the p99 latency of the Shipment API under load?
+    question: Which insurance provider covers shipments booked on the logistics platform?
 
-  - id: ne-oncall
+  # Replaced "Who is on call for the platform and how are they paged?": the docs
+  # say there is no demonstrated production on-call service, so a model that
+  # answered that was right and was being marked wrong.
+  - id: ne-support-phone
     type: no_evidence
     lang: en
-    question: Who is on call for the platform and how are they paged?
+    question: What is the customer support phone number for the logistics platform?
 
   - id: ne-mobile
     type: no_evidence
