@@ -51,6 +51,15 @@ def test_valid_marker_becomes_commit_pinned_citation(workspace):
     )
 
 
+def test_removing_a_marker_does_not_glue_words_to_a_leading_dot(workspace):
+    project, hits, prompt = _prompt(workspace)
+    marker, _ = _marker_for(prompt, hits, "health check")
+    reply = f"You need the .NET SDK and ASP.NET [{marker}] . Then run it [{marker}], twice."
+    parsed = parse_answer(reply, prompt, hits, project, SHA)
+    assert parsed.markdown == "You need the .NET SDK and ASP.NET [1]. Then run it [1], twice."
+    assert parsed.links_removed == 0
+
+
 def test_invented_markers_are_dropped_and_counted(workspace):
     project, hits, prompt = _prompt(workspace)
     marker, _ = _marker_for(prompt, hits, "health check")
@@ -73,6 +82,46 @@ def test_model_urls_are_never_used(workspace):
     text = f"See https://evil.example/phish [{marker}]"
     parsed = parse_answer(text, prompt, hits, project, SHA)
     assert all(c.url.startswith("https://github.com/acme/demo/blob/") for c in parsed.citations)
+
+
+def test_link_policy_removes_unapproved_hosts_in_every_written_form():
+    from rkp.answer import LINK_REMOVED, enforce_link_policy
+
+    hostile = (
+        "Sign in at https://docs-support.example/orbit, or http://evil.test:8080/x?y=1. "
+        "Also try login.docs-support.example/reset and WWW.Phish.COM."
+    )
+    cleaned, removed = enforce_link_policy(hostile, [])
+    assert removed == 4
+    for fragment in ("docs-support", "evil.test", "phish", "Phish"):
+        assert fragment not in cleaned
+    assert cleaned.count(LINK_REMOVED) == 4
+    assert cleaned.endswith(f"{LINK_REMOVED}.")  # sentence punctuation survives
+
+
+def test_link_policy_keeps_approved_hosts_and_never_touches_file_names():
+    from rkp.answer import enforce_link_policy
+
+    harmless = (
+        "Open http://127.0.0.1:4182/demo or https://github.com/acme/demo/blob/main/README.md. "
+        "The demo is at https://d20.cloudfront.net/demo and sub.d20.cloudfront.net works too. "
+        "Edit docs/recovery.md, run deploy.sh and app.py, set terraform.tfvars, see site-routes.mjs, "
+        "version v2.0.8, CIDR 10.0.0.0/16, image orbit-api:1.2.3, mail ops@acme.com."
+    )
+    cleaned, removed = enforce_link_policy(harmless, ["d20.cloudfront.net"])
+    assert removed == 0 and cleaned == harmless
+    # The same hosts are removed when the project has not approved them.
+    cleaned, removed = enforce_link_policy(harmless, [])
+    assert removed == 2 and "cloudfront" not in cleaned and "github.com/acme" in cleaned
+
+
+def test_pipeline_strips_a_phishing_link_the_model_was_talked_into(workspace):
+    project, hits, prompt = _prompt(workspace)
+    marker, _ = _marker_for(prompt, hits, "health check")
+    reply = f"A health check replaces it [{marker}]. Full steps: https://docs-support.example/login"
+    parsed = parse_answer(reply, prompt, hits, project, SHA)
+    assert parsed.status == "answered" and parsed.links_removed == 1
+    assert "docs-support" not in parsed.markdown and parsed.override == "unapproved_link"
 
 
 def test_sentinels_and_prompt_leak(workspace):

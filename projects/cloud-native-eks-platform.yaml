@@ -30,6 +30,8 @@ assistant:
       - ¿Cómo llegan las peticiones a los microservicios privados?
       - ¿Cómo se entregan los eventos de forma fiable entre servicios?
       - ¿Cómo despliega el pipeline privado de CI/CD en el clúster?
+  allowed_link_hosts:
+    - d3ujivegzs1gn7.cloudfront.net   # the project's public demo
 
 widget:
   allowed_origins:

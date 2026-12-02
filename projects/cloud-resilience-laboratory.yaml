@@ -33,6 +33,8 @@ assistant:
       - ¿Cómo funciona el despliegue blue/green?
       - ¿Qué pasa cuando falla la instancia NAT?
       - ¿Cómo se respalda y restaura la base de datos SQL Server?
+  allowed_link_hosts:
+    - d20ioz705caon7.cloudfront.net   # the project's public demo
 
 widget:
   allowed_origins:

@@ -37,6 +37,8 @@ assistant:
       - How do I run it locally?
     es:
       - ¿Cómo lo ejecuto en local?
+  allowed_link_hosts:             # hosts an answer may mention, besides github.com and loopback
+    - my-project.example.com
 
 widget:
   allowed_origins:                # sites allowed to embed the widget (exact origins)
@@ -65,6 +67,11 @@ What to index:
 - Set `knowledge.language` to the language the documents are written in.
   Questions asked in any other language listed under `assistant.languages` are
   translated to it before searching and answered in the visitor's language.
+- List under `assistant.allowed_link_hosts` the sites your documentation
+  legitimately sends readers to (the project's own site, a status page). Every
+  other URL or domain is removed from answers, whatever the documents say. If
+  an answer shows `[link removed]` where a real link belongs, that host is
+  missing from the list.
 - The repository must be public, because every answer links to it. Do not point
   a project at a private repository: visitors would get broken links and its
   content would reach the public through the answers.

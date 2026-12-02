@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import hashlib
 import re
+import threading
 from typing import Protocol
 
 import numpy as np
@@ -62,11 +63,28 @@ class HashingEmbedder:
         return _normalize(self._vector(text)[None, :])[0]
 
 
+_LOADED: dict[str, Embedder] = {}
+_LOAD_LOCK = threading.Lock()
+
+
 def load_embedder(name: str) -> Embedder:
-    """Rebuild the embedder a snapshot was indexed with, from its recorded name."""
-    kind, _, model = name.partition(":")
-    if kind == "fastembed":
-        return FastEmbedEmbedder(model)
-    if kind == "hashing":
-        return HashingEmbedder()
-    raise ValueError(f"unknown embedder {name!r}")
+    """The embedder a snapshot was indexed with, from its recorded name.
+
+    One instance per model for the whole process. A model takes hundreds of
+    megabytes, and every project indexed with it can share the same one;
+    loading a copy per project runs a host with many projects out of memory.
+    """
+    with _LOAD_LOCK:
+        if name not in _LOADED:
+            kind, _, model = name.partition(":")
+            if kind == "fastembed":
+                _LOADED[name] = FastEmbedEmbedder(model)
+            elif kind == "hashing":
+                _LOADED[name] = HashingEmbedder()
+            else:
+                raise ValueError(f"unknown embedder {name!r}")
+        return _LOADED[name]
+
+
+def default_embedder() -> Embedder:
+    return load_embedder(f"fastembed:{DEFAULT_MODEL}")

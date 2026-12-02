@@ -75,6 +75,18 @@ class AssistantConfig(_Strict):
     welcome: dict[str, str] = {}
     suggested_questions: dict[str, list[str]] = {}
     require_citations: bool = True
+    # Hosts an answer may mention besides github.com and loopback addresses.
+    # Any other URL or domain is removed from the answer before it is returned,
+    # whatever the documents or the model say.
+    allowed_link_hosts: list[str] = []
+
+    @field_validator("allowed_link_hosts")
+    @classmethod
+    def _hosts(cls, hosts: list[str]) -> list[str]:
+        for host in hosts:
+            if not re.fullmatch(r"[a-z0-9]([a-z0-9.-]*[a-z0-9])?", host):
+                raise ValueError(f"allowed_link_hosts entries are bare lowercase hostnames, got {host!r}")
+        return hosts
 
 
 class WidgetConfig(_Strict):

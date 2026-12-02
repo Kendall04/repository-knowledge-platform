@@ -211,10 +211,18 @@
     return svg;
   }
 
-  function safeGithubUrl(value) {
+  const REPOSITORY = /^[A-Za-z0-9][A-Za-z0-9-]{0,38}\/[A-Za-z0-9._-]{1,100}$/;
+  const COMMIT = /^[0-9a-f]{40}$/;
+
+  /* A link is only ever made to the project's own repository on github.com.
+     The API is not trusted here: if it were compromised or impersonated, it
+     must not be able to point visitors anywhere else. */
+  function safeGithubUrl(value, repository) {
+    if (!REPOSITORY.test(repository || "") || repository.includes("..")) return null;
     try {
       const url = new URL(value);
-      return url.protocol === "https:" && url.hostname === "github.com" ? url.href : null;
+      const inRepository = url.pathname.startsWith(`/${repository}/`);
+      return url.protocol === "https:" && url.hostname === "github.com" && inRepository ? url.href : null;
     } catch {
       return null;
     }
@@ -227,7 +235,7 @@
   }
 
   /* Renders a small, fixed subset of Markdown into DOM nodes. */
-  function renderInline(parent, text, citations, strings) {
+  function renderInline(parent, text, citations, strings, repository) {
     const pattern = /(`[^`\n]+`|\*\*[^*\n]+\*\*|\[\d+\])/g;
     let last = 0;
     for (const match of text.matchAll(pattern)) {
@@ -239,7 +247,7 @@
         parent.append(el("strong", { text: token.slice(2, -2) }));
       } else {
         const citation = citations.get(Number(token.slice(1, -1)));
-        const href = citation && safeGithubUrl(citation.url);
+        const href = citation && safeGithubUrl(citation.url, repository);
         if (href) {
           // Keep the marker on the same line as the words it supports.
           const previous = parent.lastChild;
@@ -263,7 +271,7 @@
     if (last < text.length) parent.append(text.slice(last));
   }
 
-  function renderMarkdown(container, markdown, citations, strings) {
+  function renderMarkdown(container, markdown, citations, strings, repository) {
     const lines = markdown.replace(/\r/g, "").split("\n");
     let index = 0;
     while (index < lines.length) {
@@ -281,7 +289,7 @@
         const list = el(ordered ? "ol" : "ul");
         while (index < lines.length && /^\s*([-*]|\d+[.)])\s+/.test(lines[index])) {
           const item = el("li");
-          renderInline(item, lines[index].replace(/^\s*([-*]|\d+[.)])\s+/, ""), citations, strings);
+          renderInline(item, lines[index].replace(/^\s*([-*]|\d+[.)])\s+/, ""), citations, strings, repository);
           list.append(item);
           index += 1;
         }
@@ -297,7 +305,7 @@
           paragraph.push(lines[index++].replace(/^#{1,6}\s+/, ""));
         }
         const p = el("p");
-        renderInline(p, paragraph.join(" "), citations, strings);
+        renderInline(p, paragraph.join(" "), citations, strings, repository);
         container.append(p);
       }
     }
@@ -456,7 +464,9 @@
       }
 
       const sha = project.snapshot && project.snapshot.sha;
-      const commitUrl = sha && safeGithubUrl(`https://github.com/${project.repository}/tree/${sha}`);
+      const commitUrl =
+        COMMIT.test(sha || "") &&
+        safeGithubUrl(`https://github.com/${project.repository}/tree/${sha}`, project.repository);
       if (commitUrl) {
         this._footer.append(
           `${t.commit} `,
@@ -512,7 +522,7 @@
       } else if (payload.status === "answered") {
         const citations = new Map((payload.citations || []).map((c) => [c.n, c]));
         const message = this._append("assistant");
-        renderMarkdown(message, payload.answer, citations, t);
+        renderMarkdown(message, payload.answer, citations, t, this._project.repository);
         this._renderSources(message, [...citations.values()], t);
       } else {
         this._notice(payload.answer);
@@ -528,7 +538,7 @@
     _renderSources(message, citations, t) {
       const items = [];
       for (const citation of citations) {
-        const href = safeGithubUrl(citation.url);
+        const href = safeGithubUrl(citation.url, this._project.repository);
         if (!href) continue;
         items.push(
           el("li", {}, [

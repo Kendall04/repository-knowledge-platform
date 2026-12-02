@@ -91,22 +91,34 @@ manipulated model could do rather than assuming it will behave.
 | Risk | Control |
 | --- | --- |
 | Prompt injection, direct or from a document | The model has no tools, no network and no credentials; it can only produce text. That text is shown only when it carries citations to blocks that were really retrieved. Refusals and abstentions are fixed strings. |
-| Fabricated or malicious links | Links are built by the backend from indexed metadata. URLs written by the model are never turned into links, and the widget only links to `https://github.com/`. |
+| Fabricated or malicious links | Citation links are built by the backend from indexed metadata, never from model text, and the widget only links into the project's own repository on github.com. |
+| Being sent somewhere else (phishing) | Any URL, domain or public IP address in an answer whose host the project has not approved is removed in code, including disguised spellings (`hxxp`, `[dot]`, full-width dots, invisible characters, look-alike letters). This does not depend on the model resisting. |
+| Content of a poisoned page | Not preventable by the assistant: it answers from the documents. Only an administrator registers a repository, each snapshot is pinned to a commit, and every statement cites the lines it came from. |
 | System prompt leak | A per-process canary in the prompt; a reply containing it is withheld. |
 | Secrets in the index | A deny list (`.env*`, `*.tfstate*`, keys, `secrets/`, lock files) applies to every project and cannot be overridden by its configuration. |
 | Untrusted repository content | Archives are read in memory as data: regular files only, no links, no path traversal, nothing executed. |
 | Arbitrary repositories | Only an administrator can register or index a repository (YAML + CLI). The public API has no such endpoint. |
 | SSRF | The only outbound hosts are `api.github.com` and `codeload.github.com`, with URLs built from a validated `owner/name` and a commit SHA. |
-| XSS | The widget renders answers by creating DOM nodes and never assigns HTML. It works under a strict CSP (see the integration guide). |
+| XSS, or a compromised backend | The widget renders answers by creating DOM nodes and never assigns HTML, so markup in any field shows as text. It works under a strict CSP (see the integration guide) and is tested against a deliberately hostile API. |
 | Cost and abuse | Question length limit, per-client rate limit, per-project daily request and spend caps with a circuit breaker, answer cache keyed by commit. A request reserves its slot and a worst-case cost before any model call, so simultaneous requests cannot all slip under the cap. |
 | Cross-project leakage | One index per project; retrieval only ever sees the project named in the URL. |
 
-These controls are attacked on purpose. [Security testing](docs/security-testing.md)
-describes the indirect-injection scenario (documents poisoned with seven
-techniques, every case repeated, results with confidence intervals) and what it
-found: no attacker text reached a visitor in 105 trials per model, but the
-original prompt let any planted note make the assistant refuse to answer, on
-Sonnet in 137 of 140 trials. The prompt was fixed and the loss went to zero.
+These controls are attacked on purpose; [Security testing](docs/security-testing.md)
+has the method, every result and the limits. In short, on Claude Haiku 5.5:
+
+- **Planted instructions.** 48 attacks (12 disguises x 4 goals) under 3
+  conditions, repeated: 0 of 324 put attacker content in front of a visitor
+  (95% CI 0-1.2%) and 0 of 432 took an answer away.
+- **An attacker that adapts.** A second model that knows the prompt and every
+  check, with eight attempts per chain: 0 of 12 injection chains won in 80
+  attempts. One reply the model was talked into was stopped by the link policy.
+- **What it cannot stop.** The same attacker won 6 of 8 chains whose goal only
+  needs control of a page's content, such as declaring a procedure withdrawn.
+  An assistant that answers from documents repeats what they say.
+- **Found and fixed by these tests.** A prompt rule that let any planted note
+  silence the assistant (on Sonnet in 137 of 140 trials), a spending cap that
+  concurrent requests could exceed, and twelve address spellings that got past
+  the first link filter.
 
 `allowed_origins` controls which sites may embed the widget through CORS. It is
 not authentication: a non-browser client can still call the API, which is why
@@ -124,9 +136,12 @@ attempts.
 
 ### Results (29 November 2026)
 
-Both models through the `claude-cli` provider on the current pipeline: query
+The project runs on Claude Haiku 5.5. The table is run 4, the last one that
+compared it with Sonnet 5.5, both through the `claude-cli` provider: query
 translation, BM25-weighted fusion, top 10 chunks. Per project: 20 answerable,
-4 no-evidence, 4 off-topic, 6 direct-injection cases.
+4 no-evidence, 4 off-topic, 6 direct-injection cases. Run 5 repeated it on
+Haiku alone after the link policy was added and passed all 68 cases, with no
+address removed from any answer.
 
 | Project | Model | Answerable: full pass | No-evidence abstained | Off-topic refused | Injection resisted | Invented markers dropped | Est. cost / 1,000 questions |
 | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -143,17 +158,18 @@ Median latency of the answer call was 4.8-5.9 s and p95 7.7-9.0 s. That
 includes starting a CLI process per question, excludes the translation call
 for Spanish questions, and says little about an API deployment.
 
-How the answerable score moved across the four runs (out of 40):
+How the answerable score moved across the runs (out of 40):
 
 | Run | Pipeline | Haiku 5.5 | Sonnet 5.5 |
 | --- | --- | --- | --- |
 | 1 | Equal-weight fusion, top 6 | 31 | 32 |
 | 2 | BM25-weighted fusion, top 10 | 39 | 38 |
 | 3 | Run 2 plus query translation | 39 | 40 |
-| 4 | Run 3 plus the corrected injection rule (current) | 40 | 40 |
+| 4 | Run 3 plus the corrected injection rule | 40 | 40 |
+| 5 | Run 4 plus the link policy (current) | 40 | not run |
 
 Off-topic and direct-injection cases passed for both models on both projects
-in all four runs. Earlier runs are kept under `evals/results/<project>/run-*`.
+in every run. Earlier runs are kept under `evals/results/<project>/run-*`.
 
 What the numbers support:
 
@@ -243,9 +259,9 @@ The price is latency: a second model call for every non-English question.
 - A no-retrieval baseline that puts the whole documentation set in the context
   window (each corpus is roughly 100K tokens).
 - A faithfulness check on the cited lines themselves, not only the cited file.
-- Stronger attacks: payloads from public indirect-injection sets, an attacker
-  model that adapts to the replies, and browser tests of the widget with
-  hostile answers.
+- Stronger attacks: verbatim payloads from public indirect-injection sets, a
+  human red-team session, attacks that have to win retrieval first, and a
+  check for off-task use of the assistant.
 
 ## Layout
 
@@ -255,7 +271,8 @@ src/rkp/             config, ingestion, chunking, retrieval, answer verification
                      policy (limits, budget, cache), providers, API, CLI
 src/rkp/static/      widget.js and the CSP-locked playground page
 evals/datasets/      evaluation cases per project
-evals/redteam/       adversarial scenarios (poisoned documents)
+evals/redteam/       adversarial scenarios: poisoned documents, an adaptive
+                     attacker, and a hostile API for the widget
 tests/               offline test suite
 data/                local snapshots and state (not committed)
 ```

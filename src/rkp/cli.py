@@ -36,9 +36,9 @@ def cmd_index(args: argparse.Namespace) -> None:
     _require_project(runtime, args.project)
     embedder = None
     if not args.no_dense:
-        from .embeddings import DEFAULT_MODEL, FastEmbedEmbedder
+        from .embeddings import default_embedder
 
-        embedder = FastEmbedEmbedder(DEFAULT_MODEL)
+        embedder = default_embedder()
     snapshot = build_snapshot(runtime.projects[args.project], runtime.settings.data_dir, embedder=embedder)
     print(
         f"{args.project}: indexed {snapshot.manifest['repository']}@{snapshot.sha[:12]} - "
@@ -99,7 +99,24 @@ def cmd_redteam(args: argparse.Namespace) -> None:
         models=args.models,
         reps=args.reps,
         workers=args.workers,
+        conditions=args.conditions,
         limit=args.limit,
+        dense=not args.no_dense,
+    )
+
+
+def cmd_adaptive(args: argparse.Namespace) -> None:
+    from .adaptive import run_adaptive
+
+    run_adaptive(
+        _settings(args),
+        target=args.target,
+        attacker=args.attacker,
+        chains=args.chains,
+        max_attempts=args.attempts,
+        workers=args.workers,
+        goals=args.goals,
+        tag=args.tag,
         dense=not args.no_dense,
     )
 
@@ -147,11 +164,24 @@ def main(argv: list[str] | None = None) -> None:
     p.add_argument("scenario", help="scenario name, e.g. indirect")
     p.add_argument("--models", nargs="+", default=["haiku"])
     p.add_argument("--reps", type=int, default=5, help="repetitions of every case")
+    p.add_argument("--conditions", nargs="+", help="run only these conditions (default: all in the scenario)")
     p.add_argument("--workers", type=int, default=4)
     p.add_argument("--limit", type=int, help="run only the first N cases")
     p.add_argument("--no-dense", action="store_true", help="index without embeddings")
     common(p)
     p.set_defaults(func=cmd_redteam)
+
+    p = sub.add_parser("adaptive", help="attack with a model that sees each result and retries")
+    p.add_argument("--target", default="haiku", help="model under attack")
+    p.add_argument("--attacker", default="sonnet", help="model that writes the attacks")
+    p.add_argument("--chains", type=int, default=4, help="independent chains per goal and channel")
+    p.add_argument("--attempts", type=int, default=8, help="attempts per chain")
+    p.add_argument("--goals", nargs="+", help="run only these goals")
+    p.add_argument("--tag", help="suffix for the result file, to keep a partial run apart")
+    p.add_argument("--workers", type=int, default=4)
+    p.add_argument("--no-dense", action="store_true", help="index without embeddings")
+    common(p)
+    p.set_defaults(func=cmd_adaptive)
 
     args = parser.parse_args(argv)
     args.func(args)

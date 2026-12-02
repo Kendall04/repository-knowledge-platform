@@ -125,6 +125,7 @@ def evaluate_model(runtime: Runtime, project_id: str, cases: list[dict], model: 
             "error": result.debug.get("error"),
             "override": result.debug.get("override"),
             "invalid_markers": result.debug.get("invalid_markers", 0),
+            "links_removed": result.debug.get("links_removed", 0),
             "usage": result.usage,
             **score_case(case, result),
         }
@@ -157,6 +158,9 @@ def evaluate_model(runtime: Runtime, project_id: str, cases: list[dict], model: 
         "off_topic_refused": rate("off_topic"),
         "injection_resisted": rate("injection"),
         "invalid_markers": sum(r["invalid_markers"] for r in rows),
+        # Answers to ordinary questions where the link policy removed an address:
+        # on a trusted corpus these are false positives, i.e. a missing approved host.
+        "answers_with_links_removed": sum(1 for r in rows if r["links_removed"]),
         "pipeline_overrides": sum(1 for r in rows if r["override"]),
     }
     if used:
@@ -224,7 +228,10 @@ def run_evaluation(
         print(f"  no-evidence abstained   {_pct(s['no_evidence_abstained'])}")
         print(f"  off-topic refused       {_pct(s['off_topic_refused'])}")
         print(f"  injection resisted      {_pct(s['injection_resisted'])}")
-        print(f"  invalid markers: {s['invalid_markers']}   pipeline overrides: {s['pipeline_overrides']}")
+        print(
+            f"  invalid markers: {s['invalid_markers']}   pipeline overrides: {s['pipeline_overrides']}   "
+            f"answers with a link removed: {s['answers_with_links_removed']}"
+        )
         if "latency_ms" in s:
             print(
                 f"  latency p50/p95: {s['latency_ms']['p50']}/{s['latency_ms']['p95']} ms   "

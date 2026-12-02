@@ -19,7 +19,7 @@ TOP_K = 10
 MAX_OUTPUT_TOKENS = 700
 # Part of the answer-cache key. Bump it whenever retrieval or the prompt
 # changes, so answers produced by an older pipeline stop being served.
-PIPELINE_VERSION = "4"
+PIPELINE_VERSION = "5"
 # (input, output) tokens assumed for a request while it is in flight, for the
 # budget reservation. Deliberately above what a normal question uses.
 WORST_CASE_TOKENS = (10_000, 2_000)
@@ -237,6 +237,7 @@ class Runtime:
                 "retrieved": [h.chunk.id for h in hits],
                 "raw": completion.text,
                 "invalid_markers": parsed.invalid_markers,
+                "links_removed": parsed.links_removed,
                 "override": parsed.override,
             },
         )

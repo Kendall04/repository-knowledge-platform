@@ -64,6 +64,21 @@ def test_reindexing_same_commit_reproduces_the_manifest(workspace, archive):
     assert manifest.read_bytes() == before
 
 
+def test_projects_share_one_embedder_instance(workspace, archive):
+    """A copy of the model per project ran a 153-project red-team run out of memory."""
+    from rkp.embeddings import load_embedder
+
+    assert load_embedder("hashing:256") is load_embedder("hashing:256")
+    second = workspace.projects["demo"].model_copy(update={"id": "demo-two"})
+    workspace.projects["demo-two"] = second
+    build_snapshot(second, workspace.settings.data_dir, embedder=HashingEmbedder(), archive=archive, sha=SHA)
+    workspace.index("demo")
+    workspace.index("demo-two")
+    first_retriever = workspace._indexes["demo"][1]
+    second_retriever = workspace._indexes["demo-two"][1]
+    assert first_retriever._embedder is second_retriever._embedder
+
+
 def test_archive_links_and_traversal_are_ignored():
     link = tarfile.TarInfo(f"demo-{SHA}/docs/link.md")
     link.type = tarfile.SYMTYPE
