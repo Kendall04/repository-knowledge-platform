@@ -12,6 +12,13 @@
 # passage of each answerable case was read, and each "not documented" question
 # was searched for in the whole corpus. The owner of the repository has the
 # last word on whether a question is fair.
+#
+# Rechecked on 4 December 2026 against commit 88464d1, after the repository's
+# SQL recovery documentation was reorganized (15 files added, 4 removed): four
+# expected-file alternatives that were deleted or no longer hold the expected
+# terms were dropped, two new runbooks that now hold the backup schedule were
+# added, one question was rewritten (see sql-recovery-steps), and the four
+# "not documented" questions are still not documented.
 cases:
   - id: bluegreen-traffic-shift
     type: answerable
@@ -33,36 +40,39 @@ cases:
     # The docs record several NAT trials with different times, so the question
     # names the one reported in the results summary.
     question: In the demonstrated DEV results, how long did HTTPS egress take to return after the NAT A termination?
-    expect_paths: [README.md, docs/RESULTS.md, docs/SENTINEL-CHAOS-20261106.md]
+    expect_paths: [README.md, docs/RESULTS.md]
     expect_terms: [["2 min 29", "2 minutes 29", "2m29", "2m 29"]]
 
   - id: sql-cross-zone-time
     type: answerable
     lang: en
     question: How long did the cross-zone SQL restore take?
-    expect_paths: [README.md, docs/RESULTS.md]
+    expect_paths: [docs/RESULTS.md]
     expect_terms: [["41 min", "41 minutes", "41m"]]
 
   - id: sql-same-zone-time-es
     type: answerable
     lang: es
     question: ¿Cuánto tardó la restauración de SQL en la misma zona de disponibilidad?
-    expect_paths: [README.md, docs/RESULTS.md]
+    expect_paths: [docs/RESULTS.md]
     expect_terms: [["24 min", "24 minutos", "24 minutes", "24m"]]
 
   - id: sql-backup-schedule
     type: answerable
     lang: en
     question: How often are SQL backups taken and where are they stored?
-    expect_paths: [docs/recovery.md, README.md, operations/sql-backup/storage/README.md]
+    expect_paths: [docs/recovery.md, README.md, operations/sql-backup/README.md, operations/sql-backup/recovery/S3-BACKUP.md]
     expect_terms: [[hour], [S3]]
 
-  - id: sql-supervised-recovery
+  # Until 88464d1 this asked for the supervised recovery's steps. That procedure
+  # and its runbook were retired; the docs now list the steps of the autonomous
+  # replacement instead, so the question follows them.
+  - id: sql-recovery-steps
     type: answerable
     lang: en
-    question: What are the steps of a supervised SQL recovery?
-    expect_paths: [docs/recovery.md, operations/sql-backup/recovery/NATIVE-RECOVERY.md]
-    expect_terms: [[CHECKDB], [fence, drain, isolat]]
+    question: What are the steps of the autonomous SQL recovery?
+    expect_paths: [docs/recovery.md]
+    expect_terms: [[CHECKDB], [fenc, drain, isolat]]
 
   - id: text-encryption
     type: answerable

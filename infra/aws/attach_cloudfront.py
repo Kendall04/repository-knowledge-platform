@@ -30,6 +30,7 @@ ORIGIN_ID = "repository-assistant"
 # AWS managed policies.
 CACHING_DISABLED = "4135ea2d-6df8-44a3-9df3-4b5a84be39ad"
 ALL_VIEWER_EXCEPT_HOST_HEADER = "b689b0a8-53d0-40ab-baf2-68738e2966ac"
+SECURITY_HEADERS = "67f7725c-6f97-4210-82d7-5512b31e9d03"
 BACKUPS = Path(__file__).resolve().parent / "backups"
 
 
@@ -100,6 +101,12 @@ def main() -> None:
     parser.add_argument("--origin-domain")
     parser.add_argument("--oac-id")
     parser.add_argument("--viewer-function-arn")
+    parser.add_argument(
+        "--response-headers-policy-id",
+        help="response headers policy for the assistant's path; default: the one the site's default behavior uses."
+        " A site that sets its headers with a function has none; pass a policy such as AWS's managed"
+        f" SecurityHeadersPolicy ({SECURITY_HEADERS})",
+    )
     parser.add_argument("--path", default="/assistant", help="path prefix routed to the assistant")
     parser.add_argument("--detach", action="store_true", help="remove the route and the origin again")
     args = parser.parse_args()
@@ -116,7 +123,9 @@ def main() -> None:
     config["CacheBehaviors"] = without(config.get("CacheBehaviors", {}), "PathPattern", pattern)
     if not args.detach:
         # The site's own security headers apply to the assistant's path as well.
-        headers_policy = config["DefaultCacheBehavior"].get("ResponseHeadersPolicyId")
+        headers_policy = args.response_headers_policy_id or config["DefaultCacheBehavior"].get("ResponseHeadersPolicyId")
+        if not headers_policy:
+            print("warning: no response headers policy; the assistant's path gets no security headers from CloudFront")
         config["Origins"]["Items"].append(origin(args.origin_domain, args.oac_id))
         config["Origins"]["Quantity"] += 1
         behaviors = config["CacheBehaviors"]

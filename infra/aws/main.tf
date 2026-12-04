@@ -1,9 +1,9 @@
 # The assistant's backend: one Lambda function, one DynamoDB table and one
 # Parameter Store entry. Nothing here runs when nobody asks a question.
 #
-# The function is reachable only through a CloudFront distribution that the
-# site already has (see attach_cloudfront.py): its URL requires IAM
-# authentication and only that distribution is allowed to sign requests.
+# The function is reachable only through the CloudFront distributions that the
+# sites already have (see attach_cloudfront.py): its URL requires IAM
+# authentication and only those distributions are allowed to sign requests.
 
 terraform {
   required_version = ">= 1.6"
@@ -32,7 +32,10 @@ data "aws_caller_identity" "current" {}
 locals {
   package               = "${path.module}/build/lambda.zip"
   viewer_address_header = "x-rkp-viewer-address"
-  distribution_arn      = "arn:aws:cloudfront::${data.aws_caller_identity.current.account_id}:distribution/${var.cloudfront_distribution_id}"
+  distribution_arns = {
+    for id in var.cloudfront_distribution_ids :
+    id => "arn:aws:cloudfront::${data.aws_caller_identity.current.account_id}:distribution/${id}"
+  }
 }
 
 # --- State: daily budget, per-address rate limit, answer cache ---------------
@@ -153,22 +156,35 @@ resource "aws_lambda_function_url" "api" {
 }
 
 # CloudFront signs every origin request (SigV4). Both permissions are required
-# for a function URL behind origin access control.
+# for a function URL behind origin access control, once per distribution.
+# Created before the ones they replace, so a site never loses access mid-apply.
 resource "aws_lambda_permission" "cloudfront_url" {
-  statement_id           = "AllowCloudFrontInvokeUrl"
+  for_each = local.distribution_arns
+
+  statement_id           = "AllowCloudFrontInvokeUrl-${each.key}"
   action                 = "lambda:InvokeFunctionUrl"
   function_name          = aws_lambda_function.api.function_name
   principal              = "cloudfront.amazonaws.com"
-  source_arn             = local.distribution_arn
+  source_arn             = each.value
   function_url_auth_type = "AWS_IAM"
+
+  lifecycle {
+    create_before_destroy = true
+  }
 }
 
 resource "aws_lambda_permission" "cloudfront_invoke" {
-  statement_id  = "AllowCloudFrontInvoke"
+  for_each = local.distribution_arns
+
+  statement_id  = "AllowCloudFrontInvoke-${each.key}"
   action        = "lambda:InvokeFunction"
   function_name = aws_lambda_function.api.function_name
   principal     = "cloudfront.amazonaws.com"
-  source_arn    = local.distribution_arn
+  source_arn    = each.value
+
+  lifecycle {
+    create_before_destroy = true
+  }
 }
 
 # The per-address rate limit needs the visitor's address, and on this path

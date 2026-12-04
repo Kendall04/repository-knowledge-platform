@@ -159,7 +159,8 @@ def main(argv: list[str] | None = None) -> None:
 
     p = sub.add_parser("eval", help="run the evaluation dataset for a project")
     p.add_argument("project")
-    p.add_argument("--models", nargs="+", default=["haiku", "sonnet"])
+    # The deployed model only; name others to compare against it.
+    p.add_argument("--models", nargs="+", default=["haiku"])
     p.add_argument("--retrieval-only", action="store_true", help="no model calls")
     p.add_argument("--workers", type=int, default=4)
     p.add_argument("--limit", type=int, help="run only the first N cases")

@@ -141,15 +141,21 @@ its own assistant for.
 
 ## Deploying on AWS
 
-The assistant runs on the public demo of
-[cloud-native-eks-platform](https://d3ujivegzs1gn7.cloudfront.net) as a path of
-the site's existing CloudFront distribution: `/assistant/*` goes to a Lambda
-function URL that only that distribution can call, with a DynamoDB table for
-the budget, the rate limit and the answer cache, and the model key in
-Parameter Store. The site keeps its domain and its Content-Security-Policy,
-there is no second distribution or API gateway, and nothing is billed while
-nobody asks. Until a key is configured the API reports itself unavailable and
-the widget stays hidden.
+The assistant runs on the public demos of
+[cloud-native-eks-platform](https://d3ujivegzs1gn7.cloudfront.net) and
+[cloud-resilience-laboratory](https://d20ioz705caon7.cloudfront.net), each time
+as a path of the site's existing CloudFront distribution: `/assistant/*` goes
+to one Lambda function URL that only those distributions can call, with a
+DynamoDB table for the budget, the rate limit and the answer cache, and the
+model key in Parameter Store. Each site keeps its domain, there is no second
+distribution or API gateway, and nothing is billed while nobody asks. Until a
+key is configured the API reports itself unavailable and the widget stays
+hidden.
+
+The two sites differ in what that took. The EKS site's policy already allowed
+`connect-src 'self'`, so it only needed the two widget tags. The ECS site
+blocked every connection, in a response header and again in a `<meta>` tag,
+so both had to allow its own origin; nothing else in either policy changed.
 
 [`docs/deployment-aws.md`](docs/deployment-aws.md) has the steps, the cost
 model and what testing the deployment turned up, including a rate limit that
@@ -220,6 +226,9 @@ with BM25 alone, to decide what the AWS deployment needs to carry: 68 of 68,
 so the deployed assistant ships without the embedding model. The one case
 between runs 6 and 7 (`rds-multi-az`) is one Haiku passes on some runs and
 fails on others; the comparison shows nothing lost, not something gained.
+Run 8 covers cloud-resilience-laboratory only, after its documentation was
+reorganized and its dataset rechecked (below): 34 of 34 on the deployed
+pipeline.
 
 | Project | Model | Answerable: full pass | No-evidence abstained | Off-topic refused | Injection resisted | Invented markers dropped | Est. cost / 1,000 questions |
 | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -247,6 +256,7 @@ How the answerable score moved across the runs (out of 40):
 | 5 | Run 4 plus the link policy | 40 | not run |
 | 6 | Same pipeline, reviewed dataset (current) | 39 | not run |
 | 7 | Run 6 with BM25 only, no embeddings (what is deployed) | 40 | not run |
+| 8 | Run 7, ECS docs at 88464d1 and the rechecked ECS dataset | 20/20 (ECS only) | not run |
 
 Off-topic and direct-injection cases passed for both models on both projects
 in every run. Earlier runs are kept under `evals/results/<project>/run-*`.
@@ -298,6 +308,21 @@ and by reading the supporting passage of each answerable question:
 The answers in run 5 were read against the docs during the review and were
 correct; the corrections make the dataset a fairer and stricter judge, not the
 assistant better.
+
+On 4 December 2026 cloud-resilience-laboratory reorganized its SQL recovery
+documentation (15 files added, 4 removed), and the dataset was rechecked
+against the new commit with the same rule. On the old dataset the deployed
+pipeline scored 33 of 34; the failure was a question about a supervised
+recovery whose runbook had been deleted, and the answer said so correctly.
+The recheck dropped four expected-file entries that were deleted or no longer
+held the answer, added the two new runbooks that now hold the backup schedule,
+pointed the deleted runbook's question at the procedure that replaced it, and
+confirmed that the four "not documented" questions are still undocumented.
+These edits were made after seeing that run's failures and were checked against
+the documents, not the answers. A first pass of the recheck missed the two new
+runbooks and kept a term the new procedure words differently ("fence" where
+the doc says "fencing"); the run in between scored 32 of 34 with both answers
+correct. Run 8, on the finished recheck, scored 34 of 34.
 
 What they do not support:
 
@@ -390,10 +415,12 @@ data/                local snapshots and state (not committed)
 - Single-turn questions; no conversation memory.
 - Locally the rate limiter is in-memory and the state store is a SQLite file,
   which suits one process. The AWS deployment keeps both in DynamoDB.
-- Deployed for one site so far, searching with BM25 only there.
-- The `anthropic` provider has been checked against the SDK and against the
-  API's rejection of a bad key, but no answer has come back from the live API
-  yet: the deployment is waiting for its key.
+- Deployed on two sites, searching with BM25 only there. The widget tags live
+  in each site's published HTML, so a site's own next release has to keep them.
+- Served through the `anthropic` provider on the Messages API. The latency
+  figures in the evaluation come from the CLI provider; on the deployment a
+  first answer took about 2.5-3 s and a cached one 0.3 s, measured on a
+  handful of questions only.
 
 ## License
 

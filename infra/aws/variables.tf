@@ -14,9 +14,14 @@ variable "profile" {
   type        = string
 }
 
-variable "cloudfront_distribution_id" {
-  description = "The existing distribution of the site that embeds the widget. Only it may invoke the function."
-  type        = string
+variable "cloudfront_distribution_ids" {
+  description = "The existing distributions of the sites that embed the widget. Only they may invoke the function."
+  type        = list(string)
+
+  validation {
+    condition     = length(var.cloudfront_distribution_ids) > 0
+    error_message = "List at least one distribution."
+  }
 }
 
 variable "base_path" {

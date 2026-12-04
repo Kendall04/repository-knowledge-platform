@@ -1,9 +1,11 @@
 # Deploying on AWS
 
-This is how the assistant runs on the public demo of
-[cloud-native-eks-platform](https://d3ujivegzs1gn7.cloudfront.net): as one more
-path of the site's own CloudFront distribution, backed by a single Lambda
-function. Nothing runs, and nothing is billed, while nobody is asking.
+This is how the assistant runs on the public demos of
+[cloud-native-eks-platform](https://d3ujivegzs1gn7.cloudfront.net) and
+[cloud-resilience-laboratory](https://d20ioz705caon7.cloudfront.net): as one
+more path of each site's own CloudFront distribution, backed by a single Lambda
+function that serves both. Nothing runs, and nothing is billed, while nobody is
+asking.
 
 ```
 browser ── https://site.example ──► CloudFront distribution (the site's own)
@@ -23,9 +25,11 @@ Why this shape:
   the site's Content-Security-Policy stays at `connect-src 'self'` and there
   is no CORS exposure to configure.
 - **No second distribution, no API Gateway, no container.** A function URL is
-  free; the only path to it is the distribution, because the URL requires IAM
-  authentication and only that distribution may sign requests. Calling the
-  function URL directly returns 403.
+  free; the only path to it is through the sites' distributions, because the
+  URL requires IAM authentication and only those distributions may sign
+  requests. Calling the function URL directly returns 403. One function serves
+  every site, and each project only answers to the origins listed for it, so
+  one site cannot spend another's budget.
 - **No embedding model in the package.** The deployed assistant searches with
   BM25 only. Evaluation run 7 measured it against the hybrid search on both
   datasets and found no difference (68 of 68 cases) once questions are
@@ -67,7 +71,8 @@ python infra/aws/build_lambda.py my-project
 ```
 
 **3. Create the backend.** Copy `infra/aws/terraform.tfvars.example` to
-`terraform.tfvars`, fill in the profile and the distribution's id, then:
+`terraform.tfvars`, fill in the profile and the ids of the distributions that
+will route to the assistant, then:
 
 ```sh
 cd infra/aws
@@ -94,6 +99,11 @@ python infra/aws/attach_cloudfront.py --profile my-profile --distribution-id E..
 `https://site.example/assistant/playground/my-project` now serves the widget
 on a test page. `--detach` removes the route again.
 
+The path gets the response headers policy of the site's default behavior. A
+site that sets its security headers with a CloudFront function has none; give
+it one with `--response-headers-policy-id`, for example AWS's managed
+`SecurityHeadersPolicy`.
+
 **5. Set the model key**, by hand, so it never passes through Terraform state
 or a shell history file:
 
@@ -116,6 +126,25 @@ key takes effect without a deploy.
 A site that publishes hashed, immutable assets can ship a copy of
 `src/rkp/static/widget.js` as one of them instead of loading it from the
 function; give the element the `api` attribute either way.
+
+The site's Content-Security-Policy must allow `connect-src 'self'` (and
+`script-src 'self'`). Check every place it is set: a policy can come from a
+response header and from a `<meta http-equiv>` tag at the same time, and the
+browser enforces both. The ECS demo set `connect-src 'none'` in both, so both
+changed; its sandboxed diagram pages kept their stricter policy.
+
+## Adding another site
+
+Add its distribution to `cloudfront_distribution_ids`, its origin to the
+project file, rebuild the package with every project, `terraform apply`, and
+run step 4 against the new distribution. The function URL, the origin access
+control and the CloudFront function are shared.
+
+A site whose distribution is owned by an infrastructure tool (CloudFormation,
+Terraform, CDK) keeps the route only until that tool next applies its own
+definition, which does not have it. Either add the origin, the behavior and
+the policy change to the site's own definition, or expect to repeat step 4
+and step 6 after each release.
 
 ## Before the key is set
 
@@ -156,13 +185,14 @@ key parameter`.
   `x-amz-content-sha256`. The widget does; a POST without it gets a 403 from
   AWS before reaching the function.
 
-Measured on the first deployment (512 MB, arm64): cold start 1.7 s of
-initialisation, about 150 MB of memory in use, and 3-5 ms for a warm
-project-information request.
+Measured on the deployment (512 MB, arm64): cold start 1.7 s of
+initialisation, about 150 MB of memory in use, 3-5 ms for a warm
+project-information request, and with the live API 2.5-3.2 s for a first
+answer and 0.3 s for a cached one. Those answer times come from a handful of
+questions, English and Spanish, asked through each site and through the widget
+in a browser; they are not a latency benchmark.
 
-## Not verified yet
-
-Everything above was exercised end to end with the mock provider, and with the
-`anthropic` provider up to the point of reporting itself unavailable while the
-parameter held a placeholder. Answers from the live API through this path, and
-their latency, have not been measured.
+One thing that looked like a failure was not: a POST with a non-ASCII body,
+sent from Git Bash on Windows with `curl -d`, got the 403 for a body hash that
+does not match. The shell had re-encoded the argument, so the hash and the
+body disagreed. The same body sent from a file, and the widget itself, work.

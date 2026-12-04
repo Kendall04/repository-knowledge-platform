@@ -40,4 +40,5 @@ widget:
   allowed_origins:
     - http://127.0.0.1:4182   # the demo's local server
     - http://127.0.0.1:4192   # alternate local port
+    - https://d20ioz705caon7.cloudfront.net   # the public demo, which serves the assistant under /assistant
   accent: "#bcf276"
